@@ -3,42 +3,29 @@
  * and open the template in the editor.
  */
 package org.jenkinsci.plugins.scripted_cloud;
-/*
-import com.vmware.vim25.InvalidProperty;
-import com.vmware.vim25.ManagedObjectReference;
-import com.vmware.vim25.RuntimeFault;
-import com.vmware.vim25.VirtualMachineSnapshotInfo;
-import com.vmware.vim25.VirtualMachineSnapshotTree;
-import com.vmware.vim25.mo.ServiceInstance;
-import com.vmware.vim25.mo.VirtualMachine;
-import com.vmware.vim25.mo.VirtualMachineSnapshot;*/
-import hudson.slaves.NodeProvisioner.PlannedNode;
-import hudson.util.FormValidation;
-import hudson.model.Descriptor;
-import hudson.model.Label;
+
 import hudson.Extension;
 import hudson.Util;
+import hudson.model.Descriptor;
+import hudson.model.Failure;
+import hudson.model.Label;
 import hudson.model.Slave;
 import hudson.model.TaskListener;
 import hudson.slaves.Cloud;
+import hudson.slaves.NodeProvisioner.PlannedNode;
 import hudson.slaves.SlaveComputer;
-import hudson.util.Scrambler;
-import java.lang.String;
-import java.net.URL;
-import java.rmi.RemoteException;
-import java.util.ArrayList;
+import hudson.util.FormValidation;
 import java.util.Collection;
-
 import java.util.Collections;
-import java.util.Dictionary;
-import java.util.Hashtable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
+import jenkins.model.Jenkins;
 import net.sf.json.JSONObject;
-import org.kohsuke.stapler.StaplerRequest;
-import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.DataBoundConstructor;
+import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.verb.POST;
 
 
 class ServiceInstance {
@@ -66,7 +53,6 @@ class ManagedObjectReference {
 public class scriptedCloud extends Cloud {
 
     private final String vsHost;
-    private final String vsDescription;
     private String    startScriptFile;
     private String    stopScriptFile;
     
@@ -78,7 +64,7 @@ public class scriptedCloud extends Cloud {
             s = String.format("[%s] ", slave.getNodeName());
         if (slaveComputer != null)
             s = String.format("[%s] ", slaveComputer.getName());
-        s = s + String.format(format, args);
+        s += args == null ? format : String.format(format, args);
         s = s + "\n";
         if (listener != null)
             listener.getLogger().print(s);
@@ -110,21 +96,14 @@ public class scriptedCloud extends Cloud {
     }
 
     @DataBoundConstructor
-    public scriptedCloud(String vsDescription 
-    		, String vsHost
-    		,String startScriptFile, String stopScriptFile) {
-        super("scriptedCloud");
-        this.vsDescription = vsDescription;        
+    public scriptedCloud(String name, String vsHost, String startScriptFile, String stopScriptFile) {
+        super(Util.fixEmptyAndTrim(name));
         Log("STARTTING SCRIPTED CLOUD");
         this.startScriptFile = startScriptFile;
         this.stopScriptFile = stopScriptFile;
         this.vsHost = vsHost;
     }
     
-    public String getVsDescription() {
-        return vsDescription;
-    }
-
     public String getVsHost() {
         return vsHost;
     }
@@ -157,7 +136,7 @@ public class scriptedCloud extends Cloud {
     public String toString() {
         final StringBuilder sb = new StringBuilder();
         sb.append("scriptedCloud");
-        sb.append(" {Description='").append(vsDescription).append('\'');
+        sb.append(" {Name='").append(name).append('\'');
         sb.append('}');
         return sb.toString();
     }
@@ -209,21 +188,34 @@ public class scriptedCloud extends Cloud {
         }
 
         @Override
-        public boolean configure(StaplerRequest req, JSONObject o)
+        public boolean configure(StaplerRequest2 req, JSONObject o)
                 throws FormException {
             vsHost = o.getString("vsHost");
             save();
             return super.configure(req, o);
         }
 
+        @POST
+        public FormValidation doCheckName(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            try {
+                Jenkins.checkGoodName(Util.fixEmptyAndTrim(value));
+                return FormValidation.ok();
+            } catch (Failure e) {
+                return FormValidation.error(e.getMessage());
+            }
+        }
+
         /**
          * For UI.
          */
+        @POST
         public FormValidation doTestConnection(
-                @QueryParameter String vsDescription) {
+                @QueryParameter String name) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {
                 /* We know that these objects are not null */
-                if (vsDescription.length() == 0) {
+                if (name.length() == 0) {
                     return FormValidation.error("scripted Host is not specified");
                 }
                 ServiceInstance si = new ServiceInstance();                

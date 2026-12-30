@@ -23,3 +23,11 @@ These nodes contain VM names (instance id's), snapshot names, cloud type and lot
 
 ###Plans
 1. To integrate it with any universal VM\Cloud library (e.g. JClouds) to provide users with pre-build templates.
+
+### Contributing
+
+Refer to our [contribution guidelines](https://github.com/jenkinsci/.github/blob/master/CONTRIBUTING.md)
+
+### License
+
+Licensed under MIT, see [LICENSE](LICENSE.md)

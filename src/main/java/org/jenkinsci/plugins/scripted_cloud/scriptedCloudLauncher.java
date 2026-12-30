@@ -3,44 +3,23 @@
  * and open the template in the editor.
  */
 package org.jenkinsci.plugins.scripted_cloud;
-import hudson.Util;
-import hudson.slaves.ComputerLauncher;
-import hudson.slaves.SlaveComputer;
-import hudson.model.TaskListener;
+
+import hudson.AbortException;
+import hudson.FilePath;
 import hudson.model.Descriptor;
 import hudson.model.Hudson;
-import hudson.slaves.Cloud;
-
-import java.io.IOException;
-import java.net.SocketException;
-import java.util.Calendar;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
-import java.io.File;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.HashMap;
-
-import hudson.Launcher.LocalLauncher;
-import hudson.tasks.Shell;
-import hudson.AbortException;
-import hudson.Extension;
-import hudson.FilePath;
-import java.io.IOException;
-import java.util.Collections;
-
+import hudson.model.TaskListener;
+import hudson.slaves.ComputerLauncher;
+import hudson.slaves.JNLPLauncher;
+import hudson.slaves.SlaveComputer;
 import hudson.tasks.BatchFile;
 import hudson.tasks.CommandInterpreter;
 import hudson.tasks.Shell;
-
-import static hudson.model.TaskListener.NULL;
-
+import java.io.File;
+import java.io.IOException;
+import java.util.HashMap;
+import jenkins.model.Jenkins;
 import org.kohsuke.stapler.DataBoundConstructor;
-
-import java.util.concurrent.Future;
-import hudson.slaves.JNLPLauncher;
 
 /**
  *
@@ -69,18 +48,11 @@ public class scriptedCloudLauncher extends ComputerLauncher {
         this.LimitedTestRunCount = 0; //Util.tryParseNumber(LimitedTestRunCount, 0).intValue();
     }
 
-     public scriptedCloud findOurVsInstance(String vsDescription) throws RuntimeException {
-        if (vsDescription != "") {
-            scriptedCloud vs = null;
-            for (Cloud cloud : Hudson.getInstance().clouds) {
-                if (cloud instanceof scriptedCloud && ((scriptedCloud) cloud).getVsDescription().equals(vsDescription)) {
-                    vs = (scriptedCloud) cloud;
-                    return vs;
-                }
-            }
+     public scriptedCloud findOurVsInstance(String cloudName) throws RuntimeException {
+        if (Jenkins.get().getCloud(cloudName) instanceof scriptedCloud cloud) {
+            return cloud;
         }
-        scriptedCloud.Log("Could not find our scripted Cloud instance!");
-        throw new RuntimeException("Could not find our scripted Cloud instance!");
+        throw new RuntimeException("Could not find scripted cloud '" + cloudName + "'");
     }   
 
 
@@ -150,8 +122,7 @@ public class scriptedCloudLauncher extends ComputerLauncher {
    public void run(scriptedCloudSlaveComputer s , TaskListener listener)  
    throws IOException, InterruptedException  {
          s.setStarting();
-	scriptedCloud vs = findOurVsInstance(s.getVsDescription());
-    		File f = new File(vs.getStartScriptFile());
+	scriptedCloud vs = findOurVsInstance(s.getCloudName());
     		CommandInterpreter shell = getCommandInterpreter(vs.getStartScriptFile());
     		scriptedCloud.Log(s, listener,"script file:" + vs.getStartScriptFile());
     		//scriptedCloud.Log("file.getpath:" + f.getParent());
@@ -250,7 +221,7 @@ public class scriptedCloudLauncher extends ComputerLauncher {
           slaveComputer.setStopping();    
 
         	delegate.afterDisconnect(slaveComputer, taskListener);        	
-        	scriptedCloud vs = findOurVsInstance(slaveComputer.getVsDescription());
+        	scriptedCloud vs = findOurVsInstance(slaveComputer.getCloudName());
             HashMap envMap = new HashMap();
             fillEnv(envMap , (scriptedCloudSlave)slaveComputer.getNode());
 	    	envMap.put("SCVM_ACTION","stop");
@@ -258,7 +229,6 @@ public class scriptedCloudLauncher extends ComputerLauncher {
         	String scriptToRun = vs.getStopScriptFile();
         	//scriptedCloud.Log("runScript:" + scriptToRun);        	
             //scriptedCloud.Log(slaveComputer, taskListener, "running script");
-            File f = new File(scriptToRun);
         	CommandInterpreter shell = getCommandInterpreter(scriptToRun);
             //scriptedCloud.Log("sript file:" + scriptToRun);
             //scriptedCloud.Log("file.getpath:" + f.getParent());            

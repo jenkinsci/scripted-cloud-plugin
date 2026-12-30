@@ -3,38 +3,10 @@
  * and open the template in the editor.
  */
 package org.jenkinsci.plugins.scripted_cloud;
-import hudson.slaves.SlaveComputer;
+
 import hudson.model.Slave;
+import hudson.slaves.SlaveComputer;
 import java.util.concurrent.Future;
-
-import java.io.IOException;
-import java.net.SocketException;
-import java.util.Calendar;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
-import java.io.File;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.HashMap;
-
-import hudson.Launcher.LocalLauncher;
-import hudson.tasks.Shell;
-import hudson.AbortException;
-import hudson.Extension;
-import hudson.FilePath;
-import java.io.IOException;
-import java.util.Collections;
-
-import hudson.tasks.BatchFile;
-import hudson.tasks.CommandInterpreter;
-import hudson.tasks.Shell;
-
-import static hudson.model.TaskListener.NULL;
-
-import org.kohsuke.stapler.DataBoundConstructor;
-  
 
 /**
  *
@@ -151,9 +123,9 @@ public class scriptedCloudSlaveComputer extends SlaveComputer {
         return cloudSlave.getVmName();
     }
 
-    public String getVsDescription() {
+    public String getCloudName() {
         scriptedCloudSlave cloudSlave = (scriptedCloudSlave) this.getNode();
-        return cloudSlave.getVsDescription();
+        return cloudSlave.getCloudName();
     }
     
     public String getState() {
