@@ -4,54 +4,29 @@
  */
 package org.jenkinsci.plugins.scripted_cloud;
 
-import com.trilead.ssh2.log.Logger;
+import hudson.Extension;
 import hudson.model.Computer;
 import hudson.model.Descriptor;
 import hudson.model.Descriptor.FormException;
 import hudson.model.Hudson;
-import hudson.model.Queue.BuildableItem;
+import hudson.model.Run;
 import hudson.model.Slave;
 import hudson.model.TaskListener;
-import hudson.model.queue.CauseOfBlockage;
+import hudson.slaves.Cloud;
 import hudson.slaves.ComputerLauncher;
 import hudson.slaves.ComputerListener;
-import hudson.slaves.Cloud;
-import hudson.slaves.RetentionStrategy;
 import hudson.slaves.NodeProperty;
-import hudson.slaves.SlaveComputer;
-import hudson.Extension;
-import hudson.Functions;
-import hudson.AbortException;
+import hudson.slaves.RetentionStrategy;
 import hudson.util.FormValidation;
-import hudson.slaves.OfflineCause;
-
-/*import com.vmware.vim25.mo.Folder;
-import com.vmware.vim25.mo.InventoryNavigator;
-import com.vmware.vim25.mo.ServiceInstance;
-import com.vmware.vim25.mo.VirtualMachine;
-import com.vmware.vim25.mo.VirtualMachineSnapshot;
-*/
-import hudson.Util;
-import hudson.model.Messages;
-import hudson.model.Result;
-import hudson.model.Run;
-import hudson.slaves.OfflineCause;
-import java.util.List;
-import java.util.ArrayList;
 import java.io.IOException;
-
-import java.util.Calendar;
-import java.util.Date;
-import java.util.Hashtable;
-import java.util.Iterator;
-import java.util.ListIterator;
-import java.util.Map;
-import java.util.Map.Entry;
+import java.util.ArrayList;
+import java.util.List;
+import jenkins.model.Jenkins;
+import net.sf.json.JSONObject;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.QueryParameter;
-import net.sf.json.JSONObject;
-import org.kohsuke.stapler.StaplerRequest;
-
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.verb.POST;
 
 /**
  *
@@ -59,7 +34,7 @@ import org.kohsuke.stapler.StaplerRequest;
  */
 public final class scriptedCloudSlave extends Slave {
 
-    private  String vsDescription;
+    private  String cloudName;
     private  String vmName;
     private  String snapName;
     private  String vmPlatform;
@@ -78,7 +53,7 @@ public final class scriptedCloudSlave extends Slave {
             String labelString, ComputerLauncher delegateLauncher,
             RetentionStrategy retentionStrategy,
             List<? extends NodeProperty<?>> nodeProperties,
-            String vsDescription 
+            String cloudName 
             ,String vmName, String vmPlatform, String vmGroup
             ,String vmExtraParams
             ,Boolean forceLaunch,
@@ -91,7 +66,7 @@ public final class scriptedCloudSlave extends Slave {
                 new scriptedCloudLauncher(delegateLauncher)
         
         		,retentionStrategy, nodeProperties);
-        this.vsDescription = vsDescription;
+        this.cloudName = cloudName;
         this.vmName = vmName;
         this.vmPlatform = vmPlatform;
         this.vmExtraParams = vmExtraParams;
@@ -132,11 +107,11 @@ public final class scriptedCloudSlave extends Slave {
     	vmGroup = name;
     }
 
-    public String getVsDescription() {
-        return vsDescription;
+    public String getCloudName() {
+        return cloudName;
     }
-    public void setVsDescription(String name) {
-    	vsDescription = name;
+    public void setCloudName(String name) {
+    	cloudName = name;
     }
 
     public String getSnapName() {
@@ -235,7 +210,7 @@ public final class scriptedCloudSlave extends Slave {
     private  String vmGroup;
     private  String idleOption;
     private  Boolean forceLaunch;    
-    private  String vsDescription;
+    private  String cloudName;
 
         public DescriptorImpl() {
             load();
@@ -291,11 +266,11 @@ public String getVmName() {
     	forceLaunch = name;
     }
 
-    public String getVsDescription() {
-        return vsDescription;
+    public String getCloudName() {
+        return cloudName;
     }
-    public void setVsDescription(String name) {
-    	vsDescription = name;
+    public void setCloudName(String name) {
+    	cloudName = name;
     }
 
         public String getDisplayName() {
@@ -308,9 +283,9 @@ public String getVmName() {
         }
 
    @Override
-        public boolean configure(StaplerRequest req, JSONObject o)
+        public boolean configure(StaplerRequest2 req, JSONObject o)
                 throws FormException {
-            vsDescription = o.getString("vsDescription");
+            cloudName = o.getString("cloudName");
 	vmName = o.getString("vmName");
 	   snapName = o.getString("snapName") ;
 	  vmPlatform = o.getString("vmPlatform");
@@ -333,10 +308,10 @@ public String getVmName() {
             return result;
         }
 
-        public scriptedCloud getSpecificscriptedCloud(String vsDescription)
+        public scriptedCloud getSpecificscriptedCloud(String cloudName)
                 throws Exception {
             for (scriptedCloud vs : getscriptedClouds()) {
-                if (vs.getVsDescription().equals(vsDescription)) {
+                if (vs.name.equals(cloudName)) {
                     return vs;
                 }
             }
@@ -345,7 +320,7 @@ public String getVmName() {
 
         public List<Descriptor<ComputerLauncher>> getComputerLauncherDescriptors() {
             List<Descriptor<ComputerLauncher>> result = new ArrayList<Descriptor<ComputerLauncher>>();
-            for (Descriptor<ComputerLauncher> launcher : Functions.getComputerLauncherDescriptors()) {
+            for (Descriptor<ComputerLauncher> launcher : Jenkins.get().getDescriptorList(ComputerLauncher.class)) {
                 if (!scriptedCloudLauncher.class.isAssignableFrom(launcher.clazz)) {
                     result.add(launcher);
                 }
@@ -363,11 +338,13 @@ public String getVmName() {
             return options;
         }
 
-        public FormValidation doTestConnection(@QueryParameter String vsDescription,
+        @POST
+        public FormValidation doTestConnection(@QueryParameter String cloudName,
                 @QueryParameter String vmName,
                 @QueryParameter String snapName) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {
-                scriptedCloud vsC = getSpecificscriptedCloud(vsDescription);
+                scriptedCloud vsC = getSpecificscriptedCloud(cloudName);
                 ServiceInstance si = vsC.getSI();
                 return FormValidation.ok("Virtual Machine found successfully");
             } catch (Exception e) {

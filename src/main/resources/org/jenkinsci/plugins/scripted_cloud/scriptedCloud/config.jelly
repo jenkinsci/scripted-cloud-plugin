@@ -1,9 +1,9 @@
+<?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" 
 	xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
     
-    <f:entry title="${%Name to use for this scripted Cloud}" 
-    			help="/plugin/scripted-cloud-plugin/vsDescription.html">
-        <f:textbox field="vsDescription" />
+    <f:entry title="${%Name}" field="name" help="/plugin/scripted-cloud-plugin/cloud-name.html">
+        <f:textbox clazz="required" />
     </f:entry>
     
     <f:entry title="${%Batch or a shell script files to start machine}"

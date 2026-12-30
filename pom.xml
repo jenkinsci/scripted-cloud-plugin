@@ -1,103 +1,72 @@
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
-    <modelVersion>4.0.0</modelVersion>
-    <parent>
-        <groupId>org.jenkins-ci.plugins</groupId>
-        <artifactId>plugin</artifactId>
-        <version>1.464</version><!-- which version of Jenkins is this plugin built against? -->
-    </parent>    
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
 
+  <parent>
     <groupId>org.jenkins-ci.plugins</groupId>
-    <artifactId>scripted-cloud-plugin</artifactId>
-    <version>0.14-SNAPSHOT</version>
-    <packaging>hpi</packaging>
-    <name>scripted Cloud Plugin</name>
-    <description>Integrates Jenkins with a scripted server to use virtual machines as slaved</description>
-    <url>http://wiki.jenkins-ci.org/display/JENKINS/Scripted+Cloud+plugin</url>
+    <artifactId>plugin</artifactId>
+    <version>6.2250.va_d01d559a_209</version>
+    <relativePath />
+  </parent>
 
-    <developers>
-        <developer>
-            <id>hisatti77</id>
-            <name>Satinder Singh</name>
-            <email>hisatti77@gmail.com</email>
-        </developer>
-    </developers>
-    
-    <scm>
-        <connection>
-        	scm:git:https://github.com/hisatti77/scripted-cloud-plugin.git
-        </connection>
-        <developerConnection>
-        	scm:git:https://git@github.com/hisatti77/scripted-cloud-plugin.git
-        </developerConnection>
-        <url>https://github.com/hisatti77/scripted-cloud-plugin</url>
-    </scm>    
-    
-  
-    <properties>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<guice.version>3.0</guice.version>
-        <ivy.plugin.version>1.19</ivy.plugin.version>        
-    </properties>
+  <groupId>org.jenkins-ci.plugins</groupId>
+  <artifactId>scripted-cloud-plugin</artifactId>
+  <version>${changelist}</version>
+  <packaging>hpi</packaging>
 
-    <repositories>
-        <repository>
-            <id>repo.jenkins-ci.org</id>
-            <url>https://repo.jenkins-ci.org/public/</url>
-        </repository>
-    </repositories>    
-    
+  <name>Scripted Cloud Plugin</name>
+  <description>Integrates Jenkins with a scripted server to use virtual machines as agents</description>
+  <url>https://github.com/${gitHubRepo}</url>
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/license/mit/</url>
+    </license>
+  </licenses>
+  <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false" child.scm.url.inherit.append.path="false">
+    <connection>scm:git:https://github.com/${gitHubRepo}</connection>
+    <developerConnection>scm:git:https://github.com/${gitHubRepo}</developerConnection>
+    <tag>${scmTag}</tag>
+    <url>https://github.com/${gitHubRepo}</url>
+  </scm>
+
+  <properties>
+    <changelist>999999-SNAPSHOT</changelist>
+    <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
+    <jenkins.baseline>2.568</jenkins.baseline>
+    <jenkins.version>${jenkins.baseline}.3</jenkins.version>
+    <gitHubRepo>jenkinsci/${project.artifactId}</gitHubRepo>
+
+    <ban-junit4-imports.skip>false</ban-junit4-imports.skip>
+    <ban-deprecated-stapler.skip>false</ban-deprecated-stapler.skip>
+    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+    <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
+    <banObsoleteDependencyOverrides.skip>false</banObsoleteDependencyOverrides.skip>
+    <spotbugs.threshold>High</spotbugs.threshold>
+  </properties>
+
+  <dependencyManagement>
     <dependencies>
-        <dependency>
-            <groupId>org.kohsuke.stapler</groupId>
-            <artifactId>json-lib</artifactId>
-            <version>2.1-rev7</version>
-            <type>jar</type>
-        </dependency>
-        <!-- 
-        <dependency>
-            <groupId>com.vmware</groupId>
-            <artifactId>vijava</artifactId>
-            <version>5.0</version>
-        </dependency>
-             -->
-        <dependency>
-            <groupId>org.jenkins-ci.plugins</groupId>
-            <artifactId>ivy</artifactId>
-            <version>${ivy.plugin.version}</version>
-            <optional>true</optional>
-        </dependency>
-             
+      <dependency>
+        <groupId>io.jenkins.tools.bom</groupId>
+        <artifactId>bom-${jenkins.baseline}.x</artifactId>
+        <version>7312.v55b_41644b_77d</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
     </dependencies>
-  
+  </dependencyManagement>
 
-    <pluginRepositories>
-        <pluginRepository>
-            <id>repo.jenkins-ci.org</id>
-            <url>https://repo.jenkins-ci.org/public/</url>
-        </pluginRepository>
-    </pluginRepositories>
-
-  <distributionManagement>
+  <repositories>
     <repository>
-      <id>maven.jenkins-ci.org</id>
-      <url>http://maven.jenkins-ci.org:8081/content/repositories/releases/</url>
+      <id>repo.jenkins-ci.org</id>
+      <url>https://repo.jenkins-ci.org/public/</url>
     </repository>
-  </distributionManagement>
-      
-    
-    <reporting>
-    <plugins>
-	    <plugin>
-		    <groupId>org.codehaus.mojo</groupId>
-		    <artifactId>findbugs-maven-plugin</artifactId>
-		    <version>2.4.1</version>
-		    <configuration>
-			     <xmlOutput>true</xmlOutput>
-			     <!-- Optional directory to put findbugs xdoc xml report -->
-			     <xmlOutputDirectory>target/site</xmlOutputDirectory>
-		    </configuration>
-	   </plugin>
-	   </plugins>
-    </reporting>
-</project>  
-
+  </repositories>
+  <pluginRepositories>
+    <pluginRepository>
+      <id>repo.jenkins-ci.org</id>
+      <url>https://repo.jenkins-ci.org/public/</url>
+    </pluginRepository>
+  </pluginRepositories>
+</project>

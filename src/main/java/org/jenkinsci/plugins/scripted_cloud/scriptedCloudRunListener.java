@@ -4,17 +4,15 @@
  */
 package org.jenkinsci.plugins.scripted_cloud;
 
+import hudson.Extension;
+import hudson.model.Computer;
+import hudson.model.Executor;
 import hudson.model.Node;
 import hudson.model.Run;
 import hudson.model.TaskListener;
 import hudson.model.listeners.RunListener;
-import hudson.Extension;
-import hudson.model.AbstractBuild;
-import hudson.model.Computer;
-import hudson.model.Executor;
 import java.util.ArrayList;
 import java.util.List;
-
 
 /**
  *
