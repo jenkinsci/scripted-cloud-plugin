@@ -1,7 +1,3 @@
-/*
- * To change this template, choose Tools | Templates
- * and open the template in the editor.
- */
 package org.jenkinsci.plugins.scripted_cloud;
 
 import hudson.Extension;
@@ -28,44 +24,51 @@ import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.verb.POST;
 
-/**
- *
- * @author Admin
- */
 public final class scriptedCloudSlave extends Slave {
 
-    private  String cloudName;
-    private  String vmName;
-    private  String snapName;
-    private  String vmPlatform;
-    private  String vmExtraParams;
-    private  String vmGroup;
-    private  String idleOption;
-    private  Boolean forceLaunch;    
-    
-    private Integer LimitedTestRunCount = 0; // If limited test runs enabled, the number of tests to limit the slave too.
+    private String cloudName;
+    private String vmName;
+    private String snapName;
+    private String vmPlatform;
+    private String vmExtraParams;
+    private String vmGroup;
+    private String idleOption;
+    private Boolean forceLaunch;
+
+    // If limited test runs enabled, the number of tests to limit the slave to.
+    private Integer LimitedTestRunCount = 0;
     private transient Integer NumberOfLimitedTestRuns = 0;
 
-        
     @DataBoundConstructor
-    public scriptedCloudSlave(String name, String nodeDescription,
-            String remoteFS, String numExecutors, Mode mode,
-            String labelString, ComputerLauncher delegateLauncher,
+    public scriptedCloudSlave(
+            String name,
+            String nodeDescription,
+            String remoteFS,
+            String numExecutors,
+            Mode mode,
+            String labelString,
+            ComputerLauncher delegateLauncher,
             RetentionStrategy retentionStrategy,
             List<? extends NodeProperty<?>> nodeProperties,
-            String cloudName 
-            ,String vmName, String vmPlatform, String vmGroup
-            ,String vmExtraParams
-            ,Boolean forceLaunch,
-            String snapName, String idleOption
-            /*,String LimitedTestRunCount*/
-            )
+            String cloudName,
+            String vmName,
+            String vmPlatform,
+            String vmGroup,
+            String vmExtraParams,
+            Boolean forceLaunch,
+            String snapName,
+            String idleOption)
             throws FormException, IOException {
-        super(name, nodeDescription, remoteFS, numExecutors, mode, labelString,
-        		
-                new scriptedCloudLauncher(delegateLauncher)
-        
-        		,retentionStrategy, nodeProperties);
+        super(
+                name,
+                nodeDescription,
+                remoteFS,
+                numExecutors,
+                mode,
+                labelString,
+                new scriptedCloudLauncher(delegateLauncher),
+                retentionStrategy,
+                nodeProperties);
         this.cloudName = cloudName;
         this.vmName = vmName;
         this.vmPlatform = vmPlatform;
@@ -74,7 +77,7 @@ public final class scriptedCloudSlave extends Slave {
         this.snapName = snapName;
         this.idleOption = idleOption;
         this.forceLaunch = forceLaunch;
-        this.LimitedTestRunCount = 0; //Util.tryParseNumber(LimitedTestRunCount, 0).intValue();        
+        this.LimitedTestRunCount = 0;
         this.NumberOfLimitedTestRuns = 0;
         scriptedCloud.Log("scriptedCloudSlave constructor");
     }
@@ -82,6 +85,7 @@ public final class scriptedCloudSlave extends Slave {
     public String getVmName() {
         return vmName;
     }
+
     public void setVmName(String name) {
         vmName = name;
     }
@@ -89,36 +93,41 @@ public final class scriptedCloudSlave extends Slave {
     public String getVmPlatform() {
         return vmPlatform;
     }
+
     public void setVmPlatform(String name) {
-    	vmPlatform = name;
+        vmPlatform = name;
     }
 
     public String getVmExtraParams() {
         return vmExtraParams;
     }
+
     public void setVmExtraParams(String name) {
-    	vmExtraParams = name;
+        vmExtraParams = name;
     }
 
     public String getVmGroup() {
         return vmGroup;
     }
+
     public void setVmGroup(String name) {
-    	vmGroup = name;
+        vmGroup = name;
     }
 
     public String getCloudName() {
         return cloudName;
     }
+
     public void setCloudName(String name) {
-    	cloudName = name;
+        cloudName = name;
     }
 
     public String getSnapName() {
         return snapName;
     }
+
     public void setSnapName(String name) {
-    	snapName = name;
+        snapName = name;
     }
 
     public Integer getLimitedTestRunCount() {
@@ -128,50 +137,50 @@ public final class scriptedCloudSlave extends Slave {
     public String getIdleOption() {
         return idleOption;
     }
+
     public void setIdleOption(String name) {
-    	idleOption = name;
+        idleOption = name;
     }
-    
+
     public Boolean getForceLaunch() {
         return forceLaunch;
     }
-    public void setForceLaunch(Boolean name) {
-    	forceLaunch = name;
-    }
 
+    public void setForceLaunch(Boolean name) {
+        forceLaunch = name;
+    }
 
     @Override
     public Computer createComputer() {
-    	scriptedCloud.Log("createComputer " + name + "\n");
-        return new scriptedCloudSlaveComputer( this , this.getIdleOption() );
+        scriptedCloud.Log("createComputer " + name + "\n");
+        return new scriptedCloudSlaveComputer(this, this.getIdleOption());
     }
 
-   @Override
+    @Override
     public DescriptorImpl getDescriptor() {
         return (DescriptorImpl) super.getDescriptor();
     }
 
-        
     public boolean StartLimitedTestRun(Run r, TaskListener listener) {
-    	scriptedCloud.Log("StartLimitedTestRun"); 
-    	scriptedCloudSlaveComputer s = (scriptedCloudSlaveComputer)r.getExecutor().getOwner();
-        s.setNeeded();   
+        scriptedCloud.Log("StartLimitedTestRun");
+        scriptedCloudSlaveComputer s =
+                (scriptedCloudSlaveComputer) r.getExecutor().getOwner();
+        s.setNeeded();
         return true;
     }
 
-    
     public boolean EndLimitedTestRun(Run r) {
         boolean ret = true;
         boolean forced = false;
-        scriptedCloud.Log("EndLimitedTestRun"); 
-        scriptedCloudLauncher c = (scriptedCloudLauncher)getLauncher();
-        c.stopSlave((scriptedCloudSlaveComputer)r.getExecutor().getOwner(), forced);
-        scriptedCloudSlaveComputer s = (scriptedCloudSlaveComputer)r.getExecutor().getOwner();
+        scriptedCloud.Log("EndLimitedTestRun");
+        scriptedCloudLauncher c = (scriptedCloudLauncher) getLauncher();
+        c.stopSlave((scriptedCloudSlaveComputer) r.getExecutor().getOwner(), forced);
+        scriptedCloudSlaveComputer s =
+                (scriptedCloudSlaveComputer) r.getExecutor().getOwner();
         s.setNotNeeded();
         return ret;
     }
-    
-    
+
     /**
      * For UI.
      *
@@ -188,90 +197,93 @@ public final class scriptedCloudSlave extends Slave {
         public void preLaunch(Computer c, TaskListener taskListener) throws IOException, InterruptedException {
             /* We may be called on any slave type so check that we should
              * be in here. */
-        	taskListener.getLogger().println("sCCL::prelaunch\n");
+            taskListener.getLogger().println("sCCL::prelaunch\n");
             if (!(c.getNode() instanceof scriptedCloudSlave)) {
-            	taskListener.getLogger().println("sCCL::not interested\n");
+                taskListener.getLogger().println("sCCL::not interested\n");
                 return;
-            }            
-            //scriptedCloudLauncher vsL = (scriptedCloudLauncher) ((SlaveComputer) c).getLauncher();
-            //scriptedCloud vsC = vsL.findOurVsInstance();
-            //if (!vsC.markVMOnline(c.getDisplayName(), vsL.getVmName()))
-            //    throw new AbortException("The scripted cloud will not allow this slave to start at this time.");
-        }                
+            }
+        }
     }
 
     @Extension
     public static final class DescriptorImpl extends SlaveDescriptor {
 
-    private  String vmName;
-    private  String snapName;
-    private  String vmPlatform;
-    private  String vmExtraParams;
-    private  String vmGroup;
-    private  String idleOption;
-    private  Boolean forceLaunch;    
-    private  String cloudName;
+        private String vmName;
+        private String snapName;
+        private String vmPlatform;
+        private String vmExtraParams;
+        private String vmGroup;
+        private String idleOption;
+        private Boolean forceLaunch;
+        private String cloudName;
 
         public DescriptorImpl() {
             load();
         }
 
-public String getVmName() {
-        return vmName;
-    }
-    public void setVmName(String name) {
-        vmName = name;
-    }
+        public String getVmName() {
+            return vmName;
+        }
 
-    public String getVmPlatform() {
-        return vmPlatform;
-    }
-    public void setVmPlatform(String name) {
-    	vmPlatform = name;
-    }
+        public void setVmName(String name) {
+            vmName = name;
+        }
 
-    public String getVmExtraParams() {
-        return vmExtraParams;
-    }
-    public void setVmExtraParams(String name) {
-    	vmExtraParams = name;
-    }
+        public String getVmPlatform() {
+            return vmPlatform;
+        }
 
-    public String getVmGroup() {
-        return vmGroup;
-    }
-    public void setVmGroup(String name) {
-    	vmGroup = name;
-    }
+        public void setVmPlatform(String name) {
+            vmPlatform = name;
+        }
 
-    public String getSnapName() {
-        return snapName;
-    }
-    public void setSnapName(String name) {
-    	snapName = name;
-    }
+        public String getVmExtraParams() {
+            return vmExtraParams;
+        }
 
+        public void setVmExtraParams(String name) {
+            vmExtraParams = name;
+        }
 
-    public String getIdleOption() {
-        return idleOption;
-    }
-    public void setIdleOption(String name) {
-    	idleOption = name;
-    }
-    
-    public Boolean getForceLaunch() {
-        return forceLaunch;
-    }
-    public void setForceLaunch(Boolean name) {
-    	forceLaunch = name;
-    }
+        public String getVmGroup() {
+            return vmGroup;
+        }
 
-    public String getCloudName() {
-        return cloudName;
-    }
-    public void setCloudName(String name) {
-    	cloudName = name;
-    }
+        public void setVmGroup(String name) {
+            vmGroup = name;
+        }
+
+        public String getSnapName() {
+            return snapName;
+        }
+
+        public void setSnapName(String name) {
+            snapName = name;
+        }
+
+        public String getIdleOption() {
+            return idleOption;
+        }
+
+        public void setIdleOption(String name) {
+            idleOption = name;
+        }
+
+        public Boolean getForceLaunch() {
+            return forceLaunch;
+        }
+
+        public void setForceLaunch(Boolean name) {
+            forceLaunch = name;
+        }
+
+        public String getCloudName() {
+            return cloudName;
+        }
+
+        public void setCloudName(String name) {
+            cloudName = name;
+        }
 
         public String getDisplayName() {
             return "Slave virtual computer running under scripted Cloud";
@@ -282,21 +294,19 @@ public String getVmName() {
             return true;
         }
 
-   @Override
-        public boolean configure(StaplerRequest2 req, JSONObject o)
-                throws FormException {
+        @Override
+        public boolean configure(StaplerRequest2 req, JSONObject o) throws FormException {
             cloudName = o.getString("cloudName");
-	vmName = o.getString("vmName");
-	   snapName = o.getString("snapName") ;
-	  vmPlatform = o.getString("vmPlatform");
-	   vmExtraParams = o.getString("vmExtraParams");
-	  vmGroup = o.getString("vmGroup");
-	   idleOption = o.getString("idleOption");
-  	 forceLaunch = o.getBoolean("forceLaunch");    
+            vmName = o.getString("vmName");
+            snapName = o.getString("snapName");
+            vmPlatform = o.getString("vmPlatform");
+            vmExtraParams = o.getString("vmExtraParams");
+            vmGroup = o.getString("vmGroup");
+            idleOption = o.getString("idleOption");
+            forceLaunch = o.getBoolean("forceLaunch");
             save();
             return super.configure(req, o);
         }
-
 
         public List<scriptedCloud> getscriptedClouds() {
             List<scriptedCloud> result = new ArrayList<scriptedCloud>();
@@ -308,8 +318,7 @@ public String getVmName() {
             return result;
         }
 
-        public scriptedCloud getSpecificscriptedCloud(String cloudName)
-                throws Exception {
+        public scriptedCloud getSpecificscriptedCloud(String cloudName) throws Exception {
             for (scriptedCloud vs : getscriptedClouds()) {
                 if (vs.name.equals(cloudName)) {
                     return vs;
@@ -332,16 +341,14 @@ public String getVmName() {
             List<String> options = new ArrayList<String>();
             options.add("Shutdown");
             options.add("Shutdown and Revert");
-            //options.add("Suspend");
             options.add("Reset");
-            options.add("Nothing");                    
+            options.add("Nothing");
             return options;
         }
 
         @POST
-        public FormValidation doTestConnection(@QueryParameter String cloudName,
-                @QueryParameter String vmName,
-                @QueryParameter String snapName) {
+        public FormValidation doTestConnection(
+                @QueryParameter String cloudName, @QueryParameter String vmName, @QueryParameter String snapName) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {
                 scriptedCloud vsC = getSpecificscriptedCloud(cloudName);

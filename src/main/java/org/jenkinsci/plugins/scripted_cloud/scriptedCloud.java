@@ -1,7 +1,3 @@
-/*
- * To change this template, choose Tools | Templates
- * and open the template in the editor.
- */
 package org.jenkinsci.plugins.scripted_cloud;
 
 import hudson.Extension;
@@ -27,70 +23,69 @@ import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.verb.POST;
 
+class ServiceInstance {}
 
-class ServiceInstance {
-}
+class VirtualMachineSnapshot {}
 
-class VirtualMachineSnapshot {
-	
-}
+class VirtualMachine {}
 
-class VirtualMachine {
-	
-}
+class VirtualMachineSnapshotTree {}
 
-class VirtualMachineSnapshotTree {
-	
-}
+class ManagedObjectReference {}
 
-class ManagedObjectReference {
-	
-}
-/**
- *
- * @author Admin
- */
 public class scriptedCloud extends Cloud {
 
     private final String vsHost;
-    private String    startScriptFile;
-    private String    stopScriptFile;
-    
+    private String startScriptFile;
+    private String stopScriptFile;
+
     private static java.util.logging.Logger VSLOG = java.util.logging.Logger.getLogger("scripted-cloud");
-    private static void InternalLog(Slave slave, SlaveComputer slaveComputer, TaskListener listener, String format, Object... args)
-    {
+
+    private static void InternalLog(
+            Slave slave, SlaveComputer slaveComputer, TaskListener listener, String format, Object... args) {
         String s = "";
-        if (slave != null)
+        if (slave != null) {
             s = String.format("[%s] ", slave.getNodeName());
-        if (slaveComputer != null)
+        }
+        if (slaveComputer != null) {
             s = String.format("[%s] ", slaveComputer.getName());
+        }
         s += args == null ? format : String.format(format, args);
         s = s + "\n";
-        if (listener != null)
+        if (listener != null) {
             listener.getLogger().print(s);
+        }
         VSLOG.log(Level.INFO, s);
     }
+
     public static void Log(String msg) {
         InternalLog(null, null, null, msg, null);
     }
+
     public static void Log(String format, Object... args) {
         InternalLog(null, null, null, format, args);
-    }            
+    }
+
     public static void Log(TaskListener listener, String msg) {
         InternalLog(null, null, listener, msg, null);
     }
+
     public static void Log(TaskListener listener, String format, Object... args) {
         InternalLog(null, null, listener, format, args);
     }
+
     public static void Log(Slave slave, TaskListener listener, String msg) {
         InternalLog(slave, null, listener, msg, null);
     }
+
     public static void Log(Slave slave, TaskListener listener, String format, Object... args) {
         InternalLog(slave, null, listener, format, args);
     }
+
     public static void Log(SlaveComputer slave, TaskListener listener, String msg) {
         InternalLog(null, slave, listener, msg, null);
     }
+
     public static void Log(SlaveComputer slave, TaskListener listener, String format, Object... args) {
         InternalLog(null, slave, listener, format, args);
     }
@@ -103,7 +98,7 @@ public class scriptedCloud extends Cloud {
         this.stopScriptFile = stopScriptFile;
         this.vsHost = vsHost;
     }
-    
+
     public String getVsHost() {
         return vsHost;
     }
@@ -111,13 +106,15 @@ public class scriptedCloud extends Cloud {
     public void setStopScriptFile(String scriptPath) {
         stopScriptFile = scriptPath;
     }
-    
+
     public String getStopScriptFile() {
         return stopScriptFile;
     }
+
     public void setStartScriptFile(String scriptPath) {
         startScriptFile = scriptPath;
     }
+
     public String getStartScriptFile() {
         return startScriptFile;
     }
@@ -141,8 +138,7 @@ public class scriptedCloud extends Cloud {
         return sb.toString();
     }
 
-    public ServiceInstance getSI()
-            throws Exception {
+    public ServiceInstance getSI() throws Exception {
         ServiceInstance si = new ServiceInstance();
         return si;
     }
@@ -150,24 +146,21 @@ public class scriptedCloud extends Cloud {
     public synchronized Boolean canMarkVMOnline(String slaveName, String vmName) {
         return Boolean.TRUE;
     }
-    
+
     public synchronized Boolean markVMOnline(String slaveName, String vmName) {
         return Boolean.TRUE;
     }
 
-    public synchronized void markVMOffline(String slaveName, String vmName) {
-    }
+    public synchronized void markVMOffline(String slaveName, String vmName) {}
 
-    public VirtualMachineSnapshot getSnapshotInTree(
-            VirtualMachine vm, String snapName) throws Exception {
+    public VirtualMachineSnapshot getSnapshotInTree(VirtualMachine vm, String snapName) throws Exception {
         if (vm == null || snapName == null) {
             return null;
         }
         return null;
     }
 
-    public ManagedObjectReference findSnapshotInTree(
-            VirtualMachineSnapshotTree[] snapTree, String snapName) {
+    public ManagedObjectReference findSnapshotInTree(VirtualMachineSnapshotTree[] snapTree, String snapName) {
         return null;
     }
 
@@ -188,8 +181,7 @@ public class scriptedCloud extends Cloud {
         }
 
         @Override
-        public boolean configure(StaplerRequest2 req, JSONObject o)
-                throws FormException {
+        public boolean configure(StaplerRequest2 req, JSONObject o) throws FormException {
             vsHost = o.getString("vsHost");
             save();
             return super.configure(req, o);
@@ -210,15 +202,14 @@ public class scriptedCloud extends Cloud {
          * For UI.
          */
         @POST
-        public FormValidation doTestConnection(
-                @QueryParameter String name) {
+        public FormValidation doTestConnection(@QueryParameter String name) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {
                 /* We know that these objects are not null */
                 if (name.length() == 0) {
                     return FormValidation.error("scripted Host is not specified");
                 }
-                ServiceInstance si = new ServiceInstance();                
+                ServiceInstance si = new ServiceInstance();
                 return FormValidation.ok("Connected successfully");
             } catch (Exception e) {
                 throw new RuntimeException(e);
