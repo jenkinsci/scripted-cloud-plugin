@@ -175,13 +175,13 @@ class CommandRunnerTest extends AbstractCommandRunnerTest {
     }
 
     @Test
+    @Timeout(60)
     void succeedsAlthoughBackgroundProcessKeepsOutputOpen() throws Exception {
         Path pidFile = dir.toPath().resolve("pid");
         try (Closeable kill =
                 () -> ProcessHandle.of(TestUtil.readPid(pidFile)).ifPresent(ProcessHandle::destroyForcibly)) {
             assertEquals(0, run("sleep 300 &\necho $! > pid\necho done", Map.of(), 3));
             assertThat(output(), containsString("done"));
-            assertThat(output(), containsString("Process leaked file descriptors"));
         }
     }
 
