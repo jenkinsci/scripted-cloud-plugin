@@ -1,0 +1,52 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <l:layout title="${it.displayName}" permission="${app.ADMINISTER}" type="one-column">
+    <l:main-panel>
+      <l:app-bar title="${it.displayName}"/>
+      <p>${%blurb(it.retryInterval)}</p>
+      <j:set var="rows" value="${it.rows}"/>
+      <j:choose>
+        <j:when test="${empty(rows)}">
+          <l:notice title="${%none}" icon="symbol-check"/>
+        </j:when>
+        <j:otherwise>
+          <table class="jenkins-table sortable">
+            <thead>
+              <tr>
+                <th initialSortDir="down">${%agent}</th>
+                <th>${%cloud}</th>
+                <th>${%template}</th>
+                <th>${%lastFailure}</th>
+                <th data-sort-disable="true"/>
+              </tr>
+            </thead>
+            <tbody>
+              <j:forEach var="row" items="${rows}">
+                <tr>
+                  <td>${row.name}</td>
+                  <td>${row.cloud}</td>
+                  <td>${row.template}</td>
+                  <td style="white-space: normal">${row.failure}</td>
+                  <td>
+                    <div class="jenkins-table__cell__button-wrapper">
+                      <form method="post" action="retry" name="retry-${row.name}">
+                        <input type="hidden" name="name" value="${row.name}"/>
+                        <button type="submit" class="jenkins-button">${%retry}</button>
+                      </form>
+                      <l:confirmationLink href="forget?name=${row.name}" post="true" destructive="true"
+                                          class="jenkins-button jenkins-!-destructive-color"
+                                          title="${%forget.title(row.name)}" message="${%forget.message}"
+                                          okText="${%forget}">
+                        ${%forget}
+                      </l:confirmationLink>
+                    </div>
+                  </td>
+                </tr>
+              </j:forEach>
+            </tbody>
+          </table>
+        </j:otherwise>
+      </j:choose>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

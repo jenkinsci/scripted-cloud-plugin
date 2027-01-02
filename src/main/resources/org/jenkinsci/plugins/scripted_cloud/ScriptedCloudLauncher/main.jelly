@@ -1,0 +1,15 @@
+<?jelly escape-by-default='true'?>
+<!--
+  Replaces the page of JNLPLauncher, which tells how to start an inbound agent by hand and warns about settings that it
+  looks up in the descriptor of JNLPLauncher.
+-->
+<j:jelly xmlns:j="jelly:core">
+  <j:if test="${it.offline and !it.temporarilyOffline}">
+    <p>
+      <j:choose>
+        <j:when test="${it.node.launched}">${%reconnecting}</j:when>
+        <j:otherwise>${%launching}</j:otherwise>
+      </j:choose>
+    </p>
+  </j:if>
+</j:jelly>

@@ -1,0 +1,21 @@
+<div>
+  <p>
+    A script that removes the resources the provision command created for one agent. Both commands run on the
+    controller in the same working directory. Only the provision command receives <code>JENKINS_SECRET</code>.
+  </p>
+  <pre>docker rm -f "$JENKINS_AGENT_NAME"</pre>
+  <ul>
+    <li>
+      Jenkins runs this command whenever it removes an agent, even if provisioning failed, timed out, or was
+      interrupted. The command must succeed even if provisioning created no resources or only some of them.
+    </li>
+    <li>
+      Cleanup runs in the background after Jenkins removes the node. If the command exits with a non-zero code,
+      Jenkins retries every few minutes until it succeeds.
+    </li>
+    <li>
+      Jenkins always uses the current destroy command from this template. Changes also apply to existing agents,
+      including those awaiting cleanup. Wait for cleanup to finish before renaming or deleting this template.
+    </li>
+  </ul>
+</div>

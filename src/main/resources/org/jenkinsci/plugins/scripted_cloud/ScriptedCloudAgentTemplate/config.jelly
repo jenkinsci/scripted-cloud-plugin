@@ -1,0 +1,42 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="${%Name}" field="name">
+    <f:textbox clazz="required"/>
+  </f:entry>
+  <f:entry title="${%Labels}" field="labelString">
+    <f:textbox/>
+  </f:entry>
+  <f:entry title="${%Usage}" field="mode" help="/help/system-config/master-slave/usage.html">
+    <f:enum default="EXCLUSIVE">${it.description}</f:enum>
+  </f:entry>
+  <f:entry title="${%Provision command}" field="provisionCommand">
+    <f:textarea clazz="required"/>
+  </f:entry>
+  <f:entry title="${%Destroy command}" field="destroyCommand">
+    <f:textarea/>
+  </f:entry>
+  <f:entry title="${%Credentials}" help="${descriptor.getHelpFile('credentials')}">
+    <f:repeatableProperty field="credentials" header="${%Credential}" add="${%Add credential}">
+      <f:entry>
+        <div align="right">
+          <f:repeatableDeleteButton/>
+        </div>
+      </f:entry>
+    </f:repeatableProperty>
+  </f:entry>
+  <f:entry title="${%Remote root directory}" field="remoteFS">
+    <f:textbox default="${descriptor.defaultRemoteFS}"/>
+  </f:entry>
+  <f:entry title="${%Instance cap}" field="instanceCap">
+    <f:number clazz="non-negative-number" min="0"/>
+  </f:entry>
+  <f:advanced>
+    <f:entry title="${%Command timeout in seconds}" field="commandTimeout">
+      <f:number clazz="positive-number" min="1" default="${descriptor.defaultCommandTimeout}"/>
+    </f:entry>
+    <f:entry title="${%Connect timeout in seconds}" field="connectTimeout">
+      <f:number clazz="positive-number" min="1" default="${descriptor.defaultConnectTimeout}"/>
+    </f:entry>
+    <f:descriptorList title="${%Node properties}" field="nodeProperties" descriptors="${descriptor.nodePropertyDescriptors}"/>
+  </f:advanced>
+</j:jelly>
