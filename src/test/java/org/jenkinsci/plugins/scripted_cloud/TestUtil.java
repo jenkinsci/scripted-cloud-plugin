@@ -7,12 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.ExtensionList;
+import hudson.Functions;
 import hudson.Util;
 import hudson.model.FreeStyleProject;
 import hudson.model.Label;
 import hudson.model.LoadStatistics;
 import hudson.model.Node;
 import hudson.model.Queue;
+import hudson.tasks.BatchFile;
 import hudson.tasks.Shell;
 import hudson.util.StreamTaskListener;
 import java.io.File;
@@ -129,11 +131,16 @@ final class TestUtil {
         });
     }
 
-    /** Has a project run a shell script on agents with the given label. */
-    static FreeStyleProject configure(FreeStyleProject project, String label, String script) throws IOException {
+    /** Has a project run on agents with the given label. */
+    static FreeStyleProject configure(FreeStyleProject project, String label) throws IOException {
         project.setAssignedLabel(Label.get(label));
-        project.getBuildersList().add(new Shell(script));
         return project;
+    }
+
+    /** Has a project run a shell script, or a batch file on Windows, on agents with the given label. */
+    static FreeStyleProject configure(FreeStyleProject project, String label, String script) throws IOException {
+        project.getBuildersList().add(Functions.isWindows() ? new BatchFile(script) : new Shell(script));
+        return configure(project, label);
     }
 
     /** Sends a POST request with a crumb, and returns the status of the response. */
@@ -247,6 +254,30 @@ final class TestUtil {
         computers.forEach(ScriptedCloudComputer::cancelLaunch);
         await().atMost(Duration.ofMinutes(1))
                 .until(() -> computers.stream().noneMatch(ScriptedCloudComputer::isLaunching));
+    }
+
+    /**
+     * Removes the agents that are left, and waits until no command is running for any agent. Agents are destroyed in
+     * the background, which may outlast the test, and Windows does not delete the working directory of a process.
+     */
+    static void removeAgents(JenkinsRule r) throws Exception {
+        stopLaunches(r);
+        for (ScriptedCloudAgent agent : agents(r)) {
+            agent.terminate();
+        }
+        // Runs the destroy commands that have not been started yet.
+        collectGarbage();
+        await().atMost(Duration.ofMinutes(2)).until(() -> recordNames().stream().noneMatch(TestUtil::isBusy));
+    }
+
+    /** Whether a provision or destroy command is running for an agent. */
+    private static boolean isBusy(String agent) {
+        AgentStateDirectory state = AgentStateDirectory.get();
+        if (!state.tryClaim(agent)) {
+            return true;
+        }
+        state.release(agent);
+        return false;
     }
 
     /** Waits until the destroy command has succeeded for every agent that has been removed. */

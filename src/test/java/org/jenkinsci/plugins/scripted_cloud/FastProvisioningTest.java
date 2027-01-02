@@ -30,7 +30,7 @@ class FastProvisioningTest {
         TestUtil.addCloud(r, "test", TestUtil.template("a", "a"));
         r.jenkins.getQueue().setSorter(new SlowSorter());
 
-        TestUtil.configure(r.createFreeStyleProject(), "a", "exit 0").scheduleBuild2(0);
+        TestUtil.configure(r.createFreeStyleProject(), "a").scheduleBuild2(0);
 
         await().atMost(Duration.ofSeconds(30)).until(() -> !TestUtil.agents(r).isEmpty());
     }

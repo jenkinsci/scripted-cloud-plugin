@@ -8,7 +8,7 @@ import org.jvnet.hudson.test.JenkinsRule;
 
 /**
  * Base of tests in which a cloud with one template runs each agent as a process on this machine; see
- * {@link LocalAgents}. Subclasses need {@code @WithJenkins}, and must skip Windows.
+ * {@link LocalAgents}. Subclasses need {@code @WithJenkins}.
  */
 abstract class AbstractLocalAgentsTest {
 
@@ -32,9 +32,9 @@ abstract class AbstractLocalAgentsTest {
     }
 
     @AfterEach
-    void killAgents() {
+    void removeAgents() throws Exception {
         try {
-            TestUtil.stopLaunches(r);
+            TestUtil.removeAgents(r);
         } finally {
             agents.close();
         }
