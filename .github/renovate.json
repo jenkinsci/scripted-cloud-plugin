@@ -2,5 +2,17 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>jenkinsci/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Remoting agent uses nonstandard versioning",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "jenkins/inbound-agent"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.v[^.-]+-(?<build>\\d+)-(?<compatibility>.+)$"
+    }
   ]
 }

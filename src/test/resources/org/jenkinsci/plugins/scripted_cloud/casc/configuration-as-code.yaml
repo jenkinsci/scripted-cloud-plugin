@@ -1,0 +1,31 @@
+jenkins:
+  clouds:
+    - scriptedCloud:
+        name: "docker"
+        instanceCap: 4
+        templates:
+          - name: "linux"
+            labelString: "linux docker"
+            mode: NORMAL
+            remoteFS: "/work"
+            instanceCap: 2
+            commandTimeout: 120
+            connectTimeout: 90
+            provisionCommand: |
+              docker run -d --name "$JENKINS_AGENT_NAME" \
+                -e JENKINS_URL -e JENKINS_AGENT_NAME -e JENKINS_SECRET -e JENKINS_AGENT_WORKDIR \
+                jenkins/inbound-agent
+            destroyCommand: "docker rm -f \"$JENKINS_AGENT_NAME\""
+            credentials:
+              - variable: "REGISTRY"
+                credentialsId: "registry-login"
+              - variable: "HV"
+                credentialsId: "hypervisor-ssh"
+            nodeProperties:
+              - envVars:
+                  env:
+                    - key: "FOO"
+                      value: "bar"
+          - name: "minimal"
+            labelString: "minimal"
+            provisionCommand: "./create-vm.sh"

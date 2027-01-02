@@ -1,0 +1,48 @@
+<div>
+  <p>
+    A script that creates an instance and starts an inbound agent on it. The agent initiates the connection to
+    Jenkins. The script runs on the controller as the Jenkins service account, using <code>sh -e</code> or
+    <code>cmd /c</code> on Windows. Start the script with <code>#!</code> to use another interpreter.
+  </p>
+  <p>The script inherits the Jenkins process environment. Jenkins also sets the following variables.</p>
+  <dl>
+    <dt><code>JENKINS_URL</code></dt>
+    <dd>The URL for the agent to connect to.</dd>
+    <dt><code>JENKINS_AGENT_NAME</code></dt>
+    <dd>The unique agent name. Use it to name the instance.</dd>
+    <dt><code>JENKINS_SECRET</code></dt>
+    <dd>The secret the agent uses to authenticate. Jenkins masks it in the agent log.</dd>
+    <dt><code>JENKINS_AGENT_WORKDIR</code></dt>
+    <dd>The remote root directory of this template.</dd>
+    <dt><code>JENKINS_CLOUD_NAME</code>, <code>JENKINS_TEMPLATE_NAME</code>, <code>JENKINS_AGENT_LABELS</code></dt>
+    <dd>The cloud name, template name, and template labels.</dd>
+  </dl>
+  <p>
+    The <code>jenkins/inbound-agent</code> container image reads the first four variables directly.
+    The following command starts an agent in a Docker container.
+  </p>
+  <pre>docker run -d --name "$JENKINS_AGENT_NAME" \
+  -e JENKINS_URL -e JENKINS_AGENT_NAME -e JENKINS_SECRET -e JENKINS_AGENT_WORKDIR \
+  jenkins/inbound-agent</pre>
+  <ul>
+    <li>
+      The command can finish before the agent connects. If the agent connects first, Jenkins waits for the
+      command to succeed before assigning a build.
+    </li>
+    <li>
+      If the command exits with a non-zero code, Jenkins runs the destroy command and provisions another agent
+      if builds are still waiting.
+    </li>
+    <li>
+      Each agent has its own working directory on the controller. Save any data the destroy command needs here,
+      such as an instance ID. Jenkins keeps the directory until cleanup succeeds.
+    </li>
+    <li>
+      Redirect the output of background processes to a file so they do not keep the command's standard output open.
+    </li>
+    <li>
+      Open the agent log to see the command output. If provisioning fails, Jenkins removes the agent and its log.
+      Look for a warning with the command output in the Jenkins system log.
+    </li>
+  </ul>
+</div>

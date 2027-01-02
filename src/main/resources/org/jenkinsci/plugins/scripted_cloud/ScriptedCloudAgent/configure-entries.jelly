@@ -1,0 +1,25 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+  <f:entry title="${%Description}" help="/help/system-config/master-slave/description.html">
+    <f:readOnlyTextbox value="${it.nodeDescription}"/>
+  </f:entry>
+  <f:entry title="${%Cloud}">
+    <f:readOnlyTextbox value="${it.cloudName}"/>
+  </f:entry>
+  <f:entry title="${%Agent template}">
+    <f:readOnlyTextbox value="${it.templateName}"/>
+  </f:entry>
+  <f:entry title="${%Labels}">
+    <f:readOnlyTextbox value="${it.labelString}"/>
+  </f:entry>
+  <f:entry title="${%Remote root directory}">
+    <f:readOnlyTextbox value="${it.remoteFS}"/>
+  </f:entry>
+  <f:slave-mode name="mode" node="${it}"/>
+  <f:descriptorList title="${%Node Properties}" descriptors="${h.getNodePropertyDescriptors(descriptor.clazz)}" field="nodeProperties"/>
+  <f:block>
+    <div class="jenkins-alert jenkins-alert-info">
+      ${%blurb}
+    </div>
+  </f:block>
+</j:jelly>

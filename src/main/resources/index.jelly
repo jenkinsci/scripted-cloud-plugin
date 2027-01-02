@@ -3,5 +3,6 @@
   This view is used to render the installed plugins page.
 -->
 <div>
-  Allows managing of virtual machines through custom shell scripts.
+  Provisions agents on demand by running administrator-defined commands that create and destroy agent
+  instances.
 </div>
