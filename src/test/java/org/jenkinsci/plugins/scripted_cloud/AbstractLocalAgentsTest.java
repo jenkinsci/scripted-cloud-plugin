@@ -32,9 +32,9 @@ abstract class AbstractLocalAgentsTest {
     }
 
     @AfterEach
-    void killAgents() {
+    void removeAgents() throws Exception {
         try {
-            TestUtil.stopLaunches(r);
+            TestUtil.removeAgents(r);
         } finally {
             agents.close();
         }

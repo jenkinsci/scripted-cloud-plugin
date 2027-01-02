@@ -256,6 +256,30 @@ final class TestUtil {
                 .until(() -> computers.stream().noneMatch(ScriptedCloudComputer::isLaunching));
     }
 
+    /**
+     * Removes the agents that are left, and waits until no command is running for any agent. Agents are destroyed in
+     * the background, which may outlast the test, and Windows does not delete the working directory of a process.
+     */
+    static void removeAgents(JenkinsRule r) throws Exception {
+        stopLaunches(r);
+        for (ScriptedCloudAgent agent : agents(r)) {
+            agent.terminate();
+        }
+        // Runs the destroy commands that have not been started yet.
+        collectGarbage();
+        await().atMost(Duration.ofMinutes(2)).until(() -> recordNames().stream().noneMatch(TestUtil::isBusy));
+    }
+
+    /** Whether a provision or destroy command is running for an agent. */
+    private static boolean isBusy(String agent) {
+        AgentStateDirectory state = AgentStateDirectory.get();
+        if (!state.tryClaim(agent)) {
+            return true;
+        }
+        state.release(agent);
+        return false;
+    }
+
     /** Waits until the destroy command has succeeded for every agent that has been removed. */
     static void awaitNoRecords() {
         await().atMost(Duration.ofMinutes(2)).until(TestUtil::recordNames, empty());
