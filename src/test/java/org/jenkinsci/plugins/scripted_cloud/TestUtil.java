@@ -7,12 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.ExtensionList;
+import hudson.Functions;
 import hudson.Util;
 import hudson.model.FreeStyleProject;
 import hudson.model.Label;
 import hudson.model.LoadStatistics;
 import hudson.model.Node;
 import hudson.model.Queue;
+import hudson.tasks.BatchFile;
 import hudson.tasks.Shell;
 import hudson.util.StreamTaskListener;
 import java.io.File;
@@ -129,11 +131,16 @@ final class TestUtil {
         });
     }
 
-    /** Has a project run a shell script on agents with the given label. */
-    static FreeStyleProject configure(FreeStyleProject project, String label, String script) throws IOException {
+    /** Has a project run on agents with the given label. */
+    static FreeStyleProject configure(FreeStyleProject project, String label) throws IOException {
         project.setAssignedLabel(Label.get(label));
-        project.getBuildersList().add(new Shell(script));
         return project;
+    }
+
+    /** Has a project run a shell script, or a batch file on Windows, on agents with the given label. */
+    static FreeStyleProject configure(FreeStyleProject project, String label, String script) throws IOException {
+        project.getBuildersList().add(Functions.isWindows() ? new BatchFile(script) : new Shell(script));
+        return configure(project, label);
     }
 
     /** Sends a POST request with a crumb, and returns the status of the response. */

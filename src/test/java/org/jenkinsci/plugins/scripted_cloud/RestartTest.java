@@ -38,8 +38,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.LogRecorder;
@@ -47,7 +45,6 @@ import org.jvnet.hudson.test.junit.jupiter.BuildWatcherExtension;
 import org.jvnet.hudson.test.junit.jupiter.JenkinsSessionExtension;
 
 /** What becomes of agents when the controller restarts, with agents that are processes on this machine. */
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "The commands are shell scripts")
 class RestartTest {
 
     @RegisterExtension
@@ -82,7 +79,7 @@ class RestartTest {
             ScriptedCloudAgentTemplate template = agents.template("local", "local");
             template.setProvisionCommand(agents.reconnectingProvisionCommand());
             ScriptedCloud cloud = TestUtil.addCloud(r, "test", template);
-            TestUtil.configure(r.createFreeStyleProject("p"), "local", "true");
+            TestUtil.configure(r.createFreeStyleProject("p"), "local");
             agent.set(TestUtil.addIdleAgent(r, "local-aaaaa", cloud, template));
         });
         sessions.then(r -> {
@@ -106,18 +103,16 @@ class RestartTest {
     @Test
     void agentThatWasBeingProvisionedIsDestroyed() throws Throwable {
         Path first = agents.file("first");
-        Path pid = agents.file("provision-pid");
+        Path halfWay = agents.file("half-way");
         sessions.then(r -> {
             ScriptedCloudAgentTemplate template = agents.template("local", "local");
             template.setProvisionCommand(agents.recordProvision()
-                    + LocalAgents.once(
-                            first, "echo half > half-made\n" + LocalAgents.writePid(pid) + "exec sleep 600\n")
+                    + Script.once(first, Script.touch(Path.of("half-made")) + Script.touch(halfWay) + Script.sleep(600))
                     + agents.startAgent());
             TestUtil.addCloud(r, "test", template);
-            FreeStyleProject project = TestUtil.configure(r.createFreeStyleProject("p"), "local", "true");
+            FreeStyleProject project = TestUtil.configure(r.createFreeStyleProject("p"), "local");
             project.scheduleBuild2(0);
-            await().atMost(Duration.ofSeconds(60))
-                    .until(() -> agents.provisioned().size() == 1 && Files.exists(pid) && Files.size(pid) > 0);
+            await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(halfWay));
             String agent = agents.provisioned().get(0);
             assertTrue(new File(AgentStateDirectory.get().directory(agent), "half-made").isFile());
             assertNotNull(r.jenkins.getNode(agent));
@@ -145,23 +140,25 @@ class RestartTest {
     /** Its node is gone already, and its record has the destroy command run again. */
     @Test
     void agentThatWasBeingDestroyedIsDestroyedAfterRestart() throws Throwable {
-        Path pid = agents.file("destroy-pid");
+        Path started = agents.file("destroy-started");
+        Path release = agents.file("release");
         AtomicReference<String> agent = new AtomicReference<>();
         sessions.then(r -> {
             ScriptedCloudAgentTemplate template = agents.template("local", "local");
             template.setProvisionCommand(agents.reconnectingProvisionCommand());
-            template.setDestroyCommand(LocalAgents.unlessExists(pid, LocalAgents.writePid(pid) + "exec sleep 600\n")
-                    + agents.destroyCommand());
+            template.setDestroyCommand(
+                    Script.once(started, Script.waitFor(release) + "exit 1\n") + agents.destroyCommand());
             TestUtil.addCloud(r, "test", template);
-            FreeStyleProject project = TestUtil.configure(r.createFreeStyleProject("p"), "local", "true");
+            FreeStyleProject project = TestUtil.configure(r.createFreeStyleProject("p"), "local");
             agent.set(r.buildAndAssertSuccess(project).getBuiltOnStr());
-            await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(pid) && Files.size(pid) > 0);
+            await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(started));
         });
-        ProcessHandle.of(TestUtil.readPid(pid)).ifPresent(ProcessHandle::destroyForcibly);
+        // The command would have died with a real Jenkins process, or would be an orphan by now.
+        Files.createFile(release);
         sessions.then(r -> {
             assertNull(r.jenkins.getNode(agent.get()));
             assertTrue(TestUtil.hasRecord(agent.get()));
-            // The command that was killed may not have been seen to end yet.
+            // The first command may not have been seen to end yet.
             await().atMost(Duration.ofSeconds(60)).until(() -> {
                 TestUtil.collectGarbage();
                 return !TestUtil.hasRecord(agent.get());
@@ -176,7 +173,9 @@ class RestartTest {
      */
     @Test
     void credentialFilesLeftByDestroyCommandAreDeletedWhenJenkinsStartsAgain() throws Throwable {
-        Path pid = agents.file("destroy-pid");
+        Path path = agents.file("path");
+        Path release = agents.file("release");
+        Path ended = agents.file("ended");
         AtomicReference<Path> file = new AtomicReference<>();
         sessions.then(r -> {
             SystemCredentialsProvider.getInstance()
@@ -190,25 +189,24 @@ class RestartTest {
             SystemCredentialsProvider.getInstance().save();
             ScriptedCloudAgentTemplate template = agents.template("local", "local");
             template.setCredentials(TestUtil.bindings("CLOUDS", "clouds"));
-            template.setDestroyCommand(LocalAgents.unlessExists(
-                            pid,
-                            "echo \"$CLOUDS\" > " + LocalAgents.quote(agents.file("path")) + "\n"
-                                    + LocalAgents.writePid(pid)
-                                    + "exec sleep 600\n")
-                    + "test -f \"$CLOUDS\"\n"
+            template.setDestroyCommand(Script.unlessExists(
+                            path,
+                            Script.append("$CLOUDS", path) + Script.waitFor(release) + Script.touch(ended) + "exit 1\n")
+                    + Script.of("test -f \"$CLOUDS\"\n", "@if not exist \"%CLOUDS%\" exit 1\n")
                     + agents.destroyCommand());
             TestUtil.addCloud(r, "test", template);
             TestUtil.createRecord("local-aaaaa", "test", template);
             ExtensionList.lookupSingleton(GarbageCollection.class).doRun();
-            await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(pid) && Files.size(pid) > 0);
-            file.set(Path.of(Files.readString(agents.file("path")).trim()));
+            await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(path) && Files.size(path) > 0);
+            file.set(Path.of(Files.readString(path).trim()));
             assertTrue(Files.exists(file.get()));
         });
         sessions.then(r -> {
             assertFalse(Files.exists(file.get()));
             assertFalse(Files.exists(file.get().getParent().getParent()));
             // The command would have died with a real Jenkins process, or would be an orphan by now.
-            ProcessHandle.of(TestUtil.readPid(pid)).ifPresent(ProcessHandle::destroyForcibly);
+            Files.createFile(release);
+            await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(ended));
             TestUtil.collectGarbage();
             assertThat(agents.destroyed(), contains("local-aaaaa"));
             assertFalse(TestUtil.hasRecord("local-aaaaa"));
@@ -223,7 +221,7 @@ class RestartTest {
             ScriptedCloudAgentTemplate template = agents.template("local", "local");
             template.setDestroyCommand("echo the volume is still attached\nexit 7");
             TestUtil.addCloud(r, "test", template);
-            FreeStyleProject project = TestUtil.configure(r.createFreeStyleProject("p"), "local", "true");
+            FreeStyleProject project = TestUtil.configure(r.createFreeStyleProject("p"), "local");
             agent.set(r.buildAndAssertSuccess(project).getBuiltOnStr());
             TestUtil.awaitNodeRemoved(r, agent.get());
             TestUtil.awaitDestroyFailed(agent.get());
@@ -240,6 +238,10 @@ class RestartTest {
         });
     }
 
+    private static String echoNode(String when) {
+        return Script.of("  sh 'echo " + when + " on $NODE_NAME'\n", "  bat 'echo " + when + " on %NODE_NAME%'\n");
+    }
+
     /** An agent is kept for a Pipeline build that is in the middle of using it. */
     @Test
     void pipelineBuildContinuesOnItsAgent() throws Throwable {
@@ -249,8 +251,7 @@ class RestartTest {
             TestUtil.addCloud(r, "test", template);
             WorkflowJob project = r.createProject(WorkflowJob.class, "p");
             project.setDefinition(new CpsFlowDefinition(
-                    "node('local') {\n  sh 'echo before on $NODE_NAME'\n  semaphore 'wait'\n  sh 'echo after on $NODE_NAME'\n}",
-                    true));
+                    "node('local') {\n" + echoNode("before") + "  semaphore 'wait'\n" + echoNode("after") + "}", true));
             WorkflowRun build = project.scheduleBuild2(0).waitForStart();
             SemaphoreStep.waitForStart("wait/1", build);
         });

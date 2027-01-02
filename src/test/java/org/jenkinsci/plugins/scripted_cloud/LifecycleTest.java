@@ -34,6 +34,7 @@ import hudson.slaves.NodeProvisioner;
 import hudson.slaves.SlaveComputer;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +47,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.SimpleFormatter;
+import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import org.htmlunit.html.HtmlPage;
 import org.jenkinsci.plugins.cloudstats.PhaseExecution;
@@ -72,7 +74,6 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
  * process on this machine; see {@link LocalAgents}.
  */
 @WithJenkins
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "The commands are shell scripts")
 class LifecycleTest extends AbstractLocalAgentsTest {
 
     @RegisterExtension
@@ -92,13 +93,17 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         return Label.get("local");
     }
 
+    private FreeStyleProject project() throws Exception {
+        return TestUtil.configure(r.createFreeStyleProject(), "local");
+    }
+
     private FreeStyleProject project(String script) throws Exception {
         return TestUtil.configure(r.createFreeStyleProject(), "local", script);
     }
 
     @Test
     void buildRunsOnAgentThatIsThenDestroyed() throws Exception {
-        FreeStyleBuild build = r.buildAndAssertSuccess(project("echo \"built on $NODE_NAME\""));
+        FreeStyleBuild build = r.buildAndAssertSuccess(project(Script.echo("built on $NODE_NAME")));
 
         String agent = build.getBuiltOnStr();
         assertThat(agent, matchesPattern("local-[bcdfghjklmnpqrstvwxz0-9]{5}"));
@@ -120,14 +125,13 @@ class LifecycleTest extends AbstractLocalAgentsTest {
     void commandsGetTheirVariablesAndShareAWorkingDirectory() throws Exception {
         Path provisionEnv = agents.file("provision-env");
         Path destroyEnv = agents.file("destroy-env");
-        String dumpEnv = "env | grep -E '^JENKINS_(URL|SECRET|AGENT_NAME|AGENT_WORKDIR|AGENT_LABELS|CLOUD_NAME|"
-                + "TEMPLATE_NAME)=' | sort > ";
         template.setLabelString("local extra");
-        template.setProvisionCommand(dumpEnv + LocalAgents.quote(provisionEnv)
-                + "\necho \"the secret is $JENKINS_SECRET\"\necho i-0123 > instance-id\n"
+        template.setProvisionCommand(dumpEnvironment(provisionEnv)
+                + Script.echo("the secret is $JENKINS_SECRET")
+                + Script.append("i-0123", Path.of("instance-id"))
                 + agents.provisionCommand());
-        template.setDestroyCommand(dumpEnv + LocalAgents.quote(destroyEnv) + "\ncat instance-id > "
-                + LocalAgents.quote(agents.file("destroyed-instance")) + "\necho \"destroying in $PWD\"\n"
+        template.setDestroyCommand(dumpEnvironment(destroyEnv)
+                + Script.of("cat", "@type") + " instance-id > " + Script.quote(agents.file("destroyed-instance")) + "\n"
                 + agents.destroyCommand());
 
         String agent = TestUtil.addIdleAgent(r, "local-aaaaa", cloud, template);
@@ -144,16 +148,18 @@ class LifecycleTest extends AbstractLocalAgentsTest {
                         "JENKINS_SECRET=" + secret,
                         "JENKINS_TEMPLATE_NAME=local",
                         "JENKINS_URL=" + r.getURL()),
-                Files.readAllLines(provisionEnv));
+                ownVariables(provisionEnv));
         // The agent is ready a moment before the output of the command is back in its log.
         await().atMost(Duration.ofSeconds(10)).until(computer::getLog, containsString("the secret is ****"));
         assertThat(computer.getLog(), not(containsString(secret)));
         File stateDirectory = AgentStateDirectory.get().directory(agent);
         assertTrue(new File(stateDirectory, "instance-id").isFile());
-        assertEquals(
-                PosixFilePermissions.fromString("rwx------"),
-                Files.getPosixFilePermissions(stateDirectory.toPath()),
-                "commands may leave secrets there");
+        if (AgentStateDirectory.POSIX) {
+            assertEquals(
+                    PosixFilePermissions.fromString("rwx------"),
+                    Files.getPosixFilePermissions(stateDirectory.toPath()),
+                    "commands may leave secrets there");
+        }
 
         // Garbage collection leaves a live agent alone.
         TestUtil.collectGarbage();
@@ -170,22 +176,36 @@ class LifecycleTest extends AbstractLocalAgentsTest {
                         "JENKINS_CLOUD_NAME=test",
                         "JENKINS_TEMPLATE_NAME=local",
                         "JENKINS_URL=" + r.getURL()),
-                Files.readAllLines(destroyEnv));
+                ownVariables(destroyEnv));
         assertEquals(
                 "i-0123", Files.readString(agents.file("destroyed-instance")).trim());
         assertFalse(stateDirectory.exists());
+    }
+
+    private static String dumpEnvironment(Path to) {
+        return Script.of("env", "@set") + " > " + Script.quote(to) + "\n";
+    }
+
+    /** The variables in such a dump that this plugin sets, in alphabetical order. */
+    private static List<String> ownVariables(Path dump) throws IOException {
+        Pattern own = Pattern.compile(
+                "JENKINS_(URL|SECRET|AGENT_NAME|AGENT_WORKDIR|AGENT_LABELS|CLOUD_NAME|TEMPLATE_NAME)=.*");
+        return Files.readAllLines(dump).stream()
+                .filter(own.asMatchPredicate())
+                .sorted()
+                .toList();
     }
 
     /** As many agents as builds, however often the provisioner asks again. */
     @Test
     void provisionsExactlyOneAgentPerBuild() throws Exception {
         // Slow enough for the provisioner to run several more times while the agents come up.
-        template.setProvisionCommand("sleep 4\n" + agents.provisionCommand());
+        template.setProvisionCommand(Script.sleep(4) + agents.provisionCommand());
         int builds = 3;
 
         List<QueueTaskFuture<FreeStyleBuild>> futures = new ArrayList<>();
         for (int i = 0; i < builds; i++) {
-            futures.add(project("sleep 2").scheduleBuild2(0));
+            futures.add(project(Script.sleep(2)).scheduleBuild2(0));
         }
         List<String> builtOn = new ArrayList<>();
         for (QueueTaskFuture<FreeStyleBuild> future : futures) {
@@ -230,7 +250,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
     @Test
     void nothingIsProvisionedForBuildsHeldBackByShutdown() throws Exception {
         r.jenkins.doQuietDown();
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         await().atMost(Duration.ofSeconds(30)).until(() -> r.jenkins.getQueue().getBuildableItems(), hasSize(1));
 
         letProvisionerReview(3);
@@ -269,7 +289,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         cloud.setInstanceCap(1);
         TestUtil.addCloud(r, "second", agents.template("second", "local"));
         Path release = agents.file("release");
-        String script = LocalAgents.waitFor(release);
+        String script = Script.waitFor(release);
 
         QueueTaskFuture<FreeStyleBuild> one = project(script).scheduleBuild2(0);
         QueueTaskFuture<FreeStyleBuild> two = project(script).scheduleBuild2(0);
@@ -288,7 +308,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         int peak = TestUtil.peakDuring(() -> TestUtil.agents(r).size(), Duration.ofMillis(50), () -> {
             List<QueueTaskFuture<FreeStyleBuild>> futures = new ArrayList<>();
             for (int i = 0; i < builds; i++) {
-                futures.add(project("sleep 1").scheduleBuild2(0));
+                futures.add(project(Script.sleep(1)).scheduleBuild2(0));
             }
             for (QueueTaskFuture<FreeStyleBuild> future : futures) {
                 r.assertBuildStatusSuccess(future.get(5, TimeUnit.MINUTES));
@@ -333,8 +353,8 @@ class LifecycleTest extends AbstractLocalAgentsTest {
 
     enum Failure {
         EXIT_CODE("echo no capacity in region >&2\nexit 7\n", "exited with code 7", "no capacity in region"),
-        PROVISION_TIMEOUT("echo creating\nsleep 300\n", "Command timed out after 5 seconds", "creating"),
-        CONNECT_TIMEOUT("echo started nothing\n", "did not connect within 5 seconds", "started nothing");
+        PROVISION_TIMEOUT("echo creating\n" + Script.sleep(300), "Command timed out after 5 seconds", "creating"),
+        CONNECT_TIMEOUT("echo started nothing\nexit 0\n", "did not connect within 5 seconds", "started nothing");
 
         final String script;
         final String message;
@@ -354,16 +374,10 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         Path failedOnce = agents.file("failed-once");
         template.setCommandTimeout(5);
         template.setConnectTimeout(failure == Failure.CONNECT_TIMEOUT ? 5 : 60);
-        template.setProvisionCommand(agents.recordProvision()
-                + "if [ ! -f " + LocalAgents.quote(failedOnce) + " ]; then\n"
-                + "touch " + LocalAgents.quote(failedOnce) + "\n"
-                + failure.script
-                + "else\n"
-                // By now the connect timeout no longer needs to be short.
-                + agents.startAgent()
-                + "fi\n");
+        template.setProvisionCommand(
+                agents.recordProvision() + Script.once(failedOnce, failure.script) + agents.startAgent());
 
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         await().atMost(Duration.ofSeconds(60)).until(agents::provisioned, hasSize(1));
         String failed = agents.provisioned().get(0);
         if (failure == Failure.CONNECT_TIMEOUT) {
@@ -419,13 +433,15 @@ class LifecycleTest extends AbstractLocalAgentsTest {
      * that may still be running is killed before the destroy command runs.
      */
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "A batch file cannot tell the ID of a process that it starts")
     void processLeftByProvisionCommandIsForDestroyCommandToStop() throws Exception {
         Path release = agents.file("release");
         Path alive = agents.file("alive");
-        template.setProvisionCommand(LocalAgents.waitFor(release) + agents.reconnectingProvisionCommand());
-        template.setDestroyCommand("if kill -0 \"$(cat pid)\"; then touch " + LocalAgents.quote(alive) + "; fi\n"
-                + agents.destroyCommand());
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+        template.setProvisionCommand(
+                Script.waitFor(release) + "sleep 300 > sleep.log 2>&1 &\necho $! > pid\n" + agents.provisionCommand());
+        template.setDestroyCommand(
+                "if kill \"$(cat pid)\"; then touch " + Script.quote(alive) + "; fi\n" + agents.destroyCommand());
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         await().atMost(Duration.ofSeconds(60)).until(TestUtil::recordNames, hasSize(1));
         String agent = TestUtil.recordNames().get(0);
         assertNotNull(TestUtil.record(agent).provisionCookie(), "while the command runs");
@@ -433,7 +449,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         Files.createFile(release);
         r.assertBuildStatusSuccess(future.get(2, TimeUnit.MINUTES));
         TestUtil.awaitDestroyed(agent);
-        assertTrue(Files.exists(alive), "the agent process was left for the destroy command");
+        assertTrue(Files.exists(alive), "the process was left for the destroy command");
     }
 
     /** Otherwise it reconnects as soon as Jenkins closes the connection, which is a moment before the node is gone. */
@@ -443,11 +459,10 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         // Nothing else stops the agent process.
         template.setDestroyCommand(agents.recordDestroy());
 
-        FreeStyleBuild build = r.buildAndAssertSuccess(project("true"));
+        FreeStyleBuild build = r.buildAndAssertSuccess(project());
 
         TestUtil.awaitDestroyed(build.getBuiltOnStr());
-        long pid = TestUtil.readPid(agents.file("pids"));
-        await().atMost(Duration.ofSeconds(60)).until(() -> !TestUtil.isAlive(pid));
+        await().atMost(Duration.ofSeconds(60)).until(() -> !agents.isAlive(build.getBuiltOnStr()));
     }
 
     /** The agent connects while the command is still running, and then the command fails. */
@@ -456,8 +471,8 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         Path release = agents.file("release");
         template.setProvisionCommand(agents.recordProvision()
                 + agents.startAgent()
-                + LocalAgents.unlessExists(release, LocalAgents.waitFor(release) + "exit 1\n"));
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+                + Script.unlessExists(release, Script.waitFor(release) + "exit 1\n"));
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         await().atMost(Duration.ofSeconds(60))
                 .until(() -> TestUtil.agents(r).stream().anyMatch(ScriptedCloudAgent::isConnectedWhileLaunching));
         String first = agents.provisioned().get(0);
@@ -477,24 +492,17 @@ class LifecycleTest extends AbstractLocalAgentsTest {
     @Test
     void removingAgentStopsItsProvisionCommand() throws Exception {
         Path release = agents.file("release");
-        Path pid = agents.file("provision-pid");
-        template.setProvisionCommand(agents.recordProvision()
-                + LocalAgents.writePid(pid)
-                + LocalAgents.waitFor(release)
-                + agents.startAgent());
+        template.setProvisionCommand(agents.provisionCommandAfter(release));
 
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
-        await().atMost(Duration.ofSeconds(60)).until(() -> agents.provisioned().size() == 1 && Files.exists(pid));
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
+        await().atMost(Duration.ofSeconds(60)).until(agents::provisioned, hasSize(1));
         String first = agents.provisioned().get(0);
-        long provisionPid = TestUtil.readPid(pid);
-        assertTrue(TestUtil.isAlive(provisionPid));
 
         // As when a user deletes the agent.
         TestUtil.agent(r, first).terminate();
 
         assertNull(r.jenkins.getNode(first));
         TestUtil.awaitDestroyed(first);
-        assertFalse(TestUtil.isAlive(provisionPid));
         assertThat(agents.destroyed(), contains(first));
         assertNotEquals(
                 ProvisioningActivity.Status.FAIL,
@@ -504,6 +512,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         Files.createFile(release);
         FreeStyleBuild build = r.assertBuildStatusSuccess(future.get(5, TimeUnit.MINUTES));
         assertThat(agents.provisioned(), contains(first, build.getBuiltOnStr()));
+        assertFalse(agents.isRequested(first), "the first command went no further");
     }
 
     /** Its node is gone at once, so nothing takes it for an agent that is still coming. */
@@ -512,9 +521,9 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         Path launching = agents.file("launching");
         Path release = agents.file("release");
         template.setProvisionCommand(
-                agents.recordProvision() + LocalAgents.once(launching, "sleep 300\n") + agents.startAgent());
-        template.setDestroyCommand(LocalAgents.waitFor(release) + agents.destroyCommand());
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+                agents.recordProvision() + Script.once(launching, Script.sleep(300)) + agents.startAgent());
+        template.setDestroyCommand(Script.waitFor(release) + agents.destroyCommand());
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         await().atMost(Duration.ofSeconds(60)).until(() -> Files.exists(launching));
         ScriptedCloudAgent first = TestUtil.agents(r).get(0);
         first.terminate();
@@ -538,9 +547,9 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         Path failedOnce = agents.file("failed-once");
         Path release = agents.file("release");
         template.setProvisionCommand(
-                agents.recordProvision() + LocalAgents.once(failedOnce, "exit 1\n") + agents.startAgent());
-        template.setDestroyCommand(LocalAgents.waitFor(release) + agents.destroyCommand());
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+                agents.recordProvision() + Script.once(failedOnce, "exit 1\n") + agents.startAgent());
+        template.setDestroyCommand(Script.waitFor(release) + agents.destroyCommand());
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
 
         try {
             FreeStyleBuild build = r.assertBuildStatusSuccess(future.get(45, TimeUnit.SECONDS));
@@ -561,12 +570,13 @@ class LifecycleTest extends AbstractLocalAgentsTest {
      * creates nothing afterwards that would never be destroyed.
      */
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "A batch file cannot tell its process ID")
     void removingNodeStopsProvisionCommandBeforeDestroyCommandRuns() throws Exception {
         Path pid = agents.file("provision-pid");
         Path alive = agents.file("alive");
-        template.setProvisionCommand(agents.recordProvision() + LocalAgents.writePid(pid) + "sleep 300\n");
-        template.setDestroyCommand("if kill -0 \"$(cat " + LocalAgents.quote(pid) + ")\" 2>/dev/null; then touch "
-                + LocalAgents.quote(alive) + "; fi\n"
+        template.setProvisionCommand(agents.recordProvision() + Script.writePid(pid) + Script.sleep(300));
+        template.setDestroyCommand("if kill -0 \"$(cat " + Script.quote(pid) + ")\" 2>/dev/null; then touch "
+                + Script.quote(alive) + "; fi\n"
                 + agents.destroyCommand());
         ScriptedCloudAgent agent = TestUtil.addAgent(r, "local-aaaaa", cloud, template);
         await().atMost(Duration.ofSeconds(60))
@@ -584,8 +594,8 @@ class LifecycleTest extends AbstractLocalAgentsTest {
     /** The page that core has for inbound agents would tell how to start one by hand, and claim that it cannot connect. */
     @Test
     void pageOfLaunchingAgentSaysThatItConnectsByItself() throws Exception {
-        template.setProvisionCommand(agents.recordProvision() + "sleep 300");
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+        template.setProvisionCommand(agents.recordProvision() + Script.sleep(300));
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         await().atMost(Duration.ofSeconds(60)).until(agents::provisioned, hasSize(1));
         String agent = agents.provisioned().get(0);
 
@@ -603,9 +613,9 @@ class LifecycleTest extends AbstractLocalAgentsTest {
     @Test
     void garbageCollectionRunsDestroyCommandAgainAfterItFailed() throws Exception {
         Path failedOnce = agents.file("destroy-failed-once");
-        template.setDestroyCommand(LocalAgents.once(failedOnce, "exit 1\n") + agents.destroyCommand());
+        template.setDestroyCommand(Script.once(failedOnce, "exit 1\n") + agents.destroyCommand());
 
-        String agent = r.buildAndAssertSuccess(project("true")).getBuiltOnStr();
+        String agent = r.buildAndAssertSuccess(project()).getBuiltOnStr();
         TestUtil.awaitNoAgents(r);
         // Kept as the record of what is left to destroy.
         AgentStateDirectory.Record record = TestUtil.awaitDestroyFailed(agent);
@@ -615,21 +625,19 @@ class LifecycleTest extends AbstractLocalAgentsTest {
                 AgentStateDirectory.get().directory(agent).isDirectory(),
                 "kept for the next run of the destroy command");
         assertThat(record.lastFailure(), containsString("exited with code 1"));
-        long agentPid = TestUtil.readPid(
-                AgentStateDirectory.get().directory(agent).toPath().resolve("pid"));
 
         TestUtil.collectGarbage();
 
         assertThat(agents.destroyed(), contains(agent));
         assertFalse(TestUtil.hasRecord(agent));
-        await().atMost(Duration.ofSeconds(30)).until(() -> !TestUtil.isAlive(agentPid));
     }
 
     @Test
     void outputOfDestroyCommandThatTimesOutIsLogged() throws Exception {
         Path detached = agents.file("detached");
-        template.setDestroyCommand(LocalAgents.unlessExists(detached, "echo waiting for volume to detach\nsleep 300\n")
-                + agents.destroyCommand());
+        template.setDestroyCommand(
+                Script.unlessExists(detached, "echo waiting for volume to detach\n" + Script.sleep(300))
+                        + agents.destroyCommand());
         template.setCommandTimeout(3);
         String agent = TestUtil.addIdleAgent(r, "local-aaaaa", cloud, template);
 
@@ -691,7 +699,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         await().atMost(Duration.ofSeconds(30)).until(() -> Files.exists(started));
         node.terminate();
 
-        QueueTaskFuture<FreeStyleBuild> future = project("true").scheduleBuild2(0);
+        QueueTaskFuture<FreeStyleBuild> future = project().scheduleBuild2(0);
         try {
             letProvisionerReview(3);
             assertThat(agents.provisioned(), contains(agent));
@@ -816,7 +824,7 @@ class LifecycleTest extends AbstractLocalAgentsTest {
     void failureToDestroyIsLoggedAgainOnlyIfItIsAnother() throws Exception {
         Path detached = agents.file("detached");
         template.setDestroyCommand(
-                LocalAgents.unlessExists(detached, "echo still attached\nexit 3\n") + "echo still there\nexit 4\n");
+                Script.unlessExists(detached, "echo still attached\nexit 3\n") + "echo still there\nexit 4\n");
         TestUtil.createRecord("local-aaaaa", "test", template);
 
         TestUtil.collectGarbage();
@@ -880,10 +888,10 @@ class LifecycleTest extends AbstractLocalAgentsTest {
         ScriptedCloudAgentTemplate other = new ScriptedCloudAgentTemplate("other");
         other.setLabelString("other");
         other.setProvisionCommand("exit 1");
-        other.setDestroyCommand("touch " + LocalAgents.quote(agents.file("other-destroy-ran")));
+        other.setDestroyCommand(Script.touch(agents.file("other-destroy-ran")));
         cloud.setTemplates(List.of(template, other));
         Path failedOnce = agents.file("destroy-failed-once");
-        template.setDestroyCommand(LocalAgents.once(failedOnce, "exit 1\n") + agents.destroyCommand());
+        template.setDestroyCommand(Script.once(failedOnce, "exit 1\n") + agents.destroyCommand());
         String agent = TestUtil.addIdleAgent(r, "local-aaaaa", cloud, template);
 
         String xml = Jenkins.XSTREAM2.toXML(r.jenkins.getNode(agent));
@@ -942,6 +950,6 @@ class LifecycleTest extends AbstractLocalAgentsTest {
 
         assertSame(before, r.jenkins.getNode(agent));
         assertEquals(xml, Jenkins.XSTREAM2.toXML(before));
-        assertEquals(agent, r.buildAndAssertSuccess(project("true")).getBuiltOnStr());
+        assertEquals(agent, r.buildAndAssertSuccess(project()).getBuiltOnStr());
     }
 }

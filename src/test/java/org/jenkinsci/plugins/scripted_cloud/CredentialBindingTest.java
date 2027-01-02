@@ -41,7 +41,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -65,7 +65,6 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 /** Credentials of a template, as its commands get them. */
 @WithJenkins
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "The commands are shell scripts")
 class CredentialBindingTest extends AbstractLocalAgentsTest {
 
     private static final String TOKEN = "t0ken-0123456789abcdef";
@@ -121,47 +120,44 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
                 SecretBytes.fromBytes(content.getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** Has a command write what it was given to a file, one variable to a line. */
-    private String dump(Path to) {
-        return "{\n"
-                + "echo \"TOKEN=$TOKEN\"\n"
-                + "echo \"LOGIN=$LOGIN\"\n"
-                + "echo \"LOGIN_USR=$LOGIN_USR\"\n"
-                + "echo \"LOGIN_PSW=$LOGIN_PSW\"\n"
-                + "echo \"KEY_USR=$KEY_USR\"\n"
-                + "echo \"KEY_PSW=$KEY_PSW\"\n"
-                + "echo \"KEY_MODE=$(ls -l \"$KEY\" | cut -c1-10)\"\n"
-                + "echo \"KEY_LINES=$(wc -l < \"$KEY\" | tr -d ' ')\"\n"
-                + "echo \"CONFIG_NAME=$(basename \"$CONFIG\")\"\n"
-                + "echo \"CONFIG_CONTENT=$(cat \"$CONFIG\")\"\n"
-                + "echo \"KEY=$KEY\"\n"
-                + "echo \"CONFIG=$CONFIG\"\n"
-                + "} > " + LocalAgents.quote(to) + "\n";
+    /** Has a command write what it was given to a file, one variable to a line, and copy the files next to it. */
+    private static String dump(Path to) {
+        StringBuilder script = new StringBuilder();
+        for (String variable :
+                List.of("TOKEN", "LOGIN", "LOGIN_USR", "LOGIN_PSW", "KEY_USR", "KEY_PSW", "KEY", "CONFIG")) {
+            script.append(Script.append(variable + "=$" + variable, to));
+        }
+        for (String variable : List.of("KEY", "CONFIG")) {
+            script.append(Script.of("cat \"$" + variable + "\"", "@type \"%" + variable + "%\""))
+                    .append(" > " + Script.quote(copy(to, variable)) + "\n");
+        }
+        return script.toString();
     }
 
-    private static List<String> expected(String token) {
-        return List.of(
-                "TOKEN=" + token,
-                "LOGIN=alice:" + PASSWORD,
-                "LOGIN_USR=alice",
-                "LOGIN_PSW=" + PASSWORD,
-                "KEY_USR=root",
-                "KEY_PSW=" + PASSPHRASE,
-                "KEY_MODE=-r--------",
-                "KEY_LINES=3",
-                "CONFIG_NAME=clouds.yaml",
-                "CONFIG_CONTENT=region: north");
+    private static Path copy(Path dump, String variable) {
+        return dump.resolveSibling(dump.getFileName() + "-" + variable);
     }
 
-    /** Checks the variables that are not paths, and returns the two paths. */
+    /** Checks the variables and the content of the files, and returns the paths of the files. */
     private static List<Path> assertDumped(Path dump, String token) throws IOException {
         List<String> lines = Files.readAllLines(dump);
-        assertEquals(expected(token), lines.subList(0, 10));
-        assertThat(lines.get(10), startsWith("KEY="));
-        assertThat(lines.get(11), startsWith("CONFIG="));
+        assertEquals(
+                List.of(
+                        "TOKEN=" + token,
+                        "LOGIN=alice:" + PASSWORD,
+                        "LOGIN_USR=alice",
+                        "LOGIN_PSW=" + PASSWORD,
+                        "KEY_USR=root",
+                        "KEY_PSW=" + PASSPHRASE),
+                lines.subList(0, 6));
+        assertEquals(KEY + "\n", Files.readString(copy(dump, "KEY")));
+        assertEquals("region: north", Files.readString(copy(dump, "CONFIG")));
+        assertThat(lines.get(6), startsWith("KEY="));
+        assertThat(lines.get(7), startsWith("CONFIG="));
         List<Path> paths = List.of(
-                Path.of(lines.get(10).substring("KEY=".length())),
-                Path.of(lines.get(11).substring("CONFIG=".length())));
+                Path.of(lines.get(6).substring("KEY=".length())),
+                Path.of(lines.get(7).substring("CONFIG=".length())));
+        assertEquals("clouds.yaml", paths.get(1).getFileName().toString());
         Path root = AgentStateDirectory.get().root().toPath().toAbsolutePath();
         for (Path path : paths) {
             assertTrue(path.isAbsolute(), path.toString());
@@ -189,7 +185,7 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
                 bindings("TOKEN", "api-token", "LOGIN", "registry", "KEY", "hypervisor", "CONFIG", "openstack"));
         Path provisionDump = agents.file("provision-dump");
         Path destroyDump = agents.file("destroy-dump");
-        String leak = "echo \"token $TOKEN login $LOGIN user $LOGIN_USR password $LOGIN_PSW passphrase $KEY_PSW\"\n";
+        String leak = Script.echo("token $TOKEN login $LOGIN user $LOGIN_USR password $LOGIN_PSW passphrase $KEY_PSW");
         template.setProvisionCommand(dump(provisionDump) + leak + agents.provisionCommand());
         template.setDestroyCommand(dump(destroyDump) + agents.destroyCommand());
 
@@ -206,7 +202,11 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
                         containsString("token **** login **** user alice password **** passphrase ****"));
         String log = computer.getLog();
         assertThat(
-                log, containsString("Masking supported pattern matches of $TOKEN or $LOGIN or $LOGIN_PSW or $KEY_PSW"));
+                log,
+                containsString("Masking supported pattern matches of "
+                        + Script.of(
+                                "$TOKEN or $LOGIN or $LOGIN_PSW or $KEY_PSW",
+                                "%TOKEN% or %LOGIN% or %LOGIN_PSW% or %KEY_PSW%")));
         for (String secret : List.of(TOKEN, PASSWORD, PASSPHRASE)) {
             assertThat(log, not(containsString(secret)));
         }
@@ -257,7 +257,7 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
         StringCredentialsImpl token = add(token("api-token", TOKEN));
         template.setCredentials(bindings("TOKEN", "api-token"));
         Path used = agents.file("used");
-        template.setDestroyCommand("echo \"$TOKEN\" > " + LocalAgents.quote(used) + "\n" + agents.destroyCommand());
+        template.setDestroyCommand(Script.append("$TOKEN", used) + agents.destroyCommand());
         String agent = TestUtil.addIdleAgent(r, "local-aaaaa", cloud, template);
         assertTrue(store.removeCredentials(Domain.global(), token));
 
@@ -318,9 +318,9 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
         add(token("api-token", TOKEN));
         template.setCredentials(bindings("TOKEN", "api-token"));
         Path reachable = agents.file("reachable");
-        template.setDestroyCommand(
-                LocalAgents.unlessExists(reachable, "echo \"curl -H 'Authorization: Bearer $TOKEN' failed\"\nexit 3\n")
-                        + agents.destroyCommand());
+        template.setDestroyCommand(Script.unlessExists(
+                        reachable, Script.echo("curl -H 'Authorization: Bearer $TOKEN' failed") + "exit 3\n")
+                + agents.destroyCommand());
         String agent = TestUtil.addIdleAgent(r, "local-aaaaa", cloud, template);
 
         TestUtil.agent(r, agent).terminate();
@@ -352,15 +352,12 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
             assertEquals("", env.get("KEY_PSW"), "no passphrase");
             keyFile = Path.of(env.get("KEY"));
             assertEquals(KEY + "\n", Files.readString(keyFile));
-            assertEquals(Set.of(PosixFilePermission.OWNER_READ), Files.getPosixFilePermissions(keyFile));
             directory = keyFile.getParent().getParent();
             assertEquals(AgentStateDirectory.get().root().toPath().toAbsolutePath(), directory.getParent());
-            assertEquals(
-                    Set.of(
-                            PosixFilePermission.OWNER_READ,
-                            PosixFilePermission.OWNER_WRITE,
-                            PosixFilePermission.OWNER_EXECUTE),
-                    Files.getPosixFilePermissions(directory));
+            if (AgentStateDirectory.POSIX) {
+                assertEquals(PosixFilePermissions.fromString("r--------"), Files.getPosixFilePermissions(keyFile));
+                assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(directory));
+            }
             // Whatever name a file was uploaded under, it stays in its place.
             assertEquals(directory.resolve("A").resolve("clouds.yaml"), Path.of(env.get("A")));
             assertEquals(directory.resolve("B").resolve("file"), Path.of(env.get("B")));
@@ -447,6 +444,7 @@ class CredentialBindingTest extends AbstractLocalAgentsTest {
     }
 
     @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Needs printf and base64")
     void masksSecretsInTheFormsThatCommandsPrintThem(@TempDir File dir) throws Exception {
         String accented = "zażółć-gęślą-jaźń";
         ByteArrayOutputStream output = new ByteArrayOutputStream();

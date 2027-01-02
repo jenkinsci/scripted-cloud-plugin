@@ -25,14 +25,11 @@ import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
-@DisabledOnOs(value = OS.WINDOWS, disabledReason = "The commands are shell scripts")
 class OrphanedInstancesTest extends AbstractLocalAgentsTest {
 
     private OrphanedInstances orphans;
@@ -132,7 +129,7 @@ class OrphanedInstancesTest extends AbstractLocalAgentsTest {
     @Test
     void retryRunsDestroyCommandAtOnce() throws Exception {
         Path reachable = agents.file("reachable");
-        template.setDestroyCommand(LocalAgents.unlessExists(reachable, "exit 1\n") + agents.destroyCommand());
+        template.setDestroyCommand(Script.unlessExists(reachable, "exit 1\n") + agents.destroyCommand());
         TestUtil.createRecord("local-aaaaa", "test", template);
         TestUtil.collectGarbage();
         assertThat(onlyRow().getFailure(), containsString("exited with code 1"));
