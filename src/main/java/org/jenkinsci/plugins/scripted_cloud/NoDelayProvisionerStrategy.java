@@ -2,6 +2,7 @@ package org.jenkinsci.plugins.scripted_cloud;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
+import hudson.model.Computer;
 import hudson.model.Label;
 import hudson.model.LoadStatistics;
 import hudson.model.Node;
@@ -163,7 +164,10 @@ public class NoDelayProvisionerStrategy extends NodeProvisioner.Strategy {
             final Label label = item.getAssignedLabel();
             for (Cloud cloud : jenkins.clouds) {
                 if (cloud instanceof ScriptedCloud && cloud.canProvision(new Cloud.CloudState(label, 0))) {
-                    provisionerFor(label).suggestReviewNow();
+                    NodeProvisioner provisioner = provisionerFor(label);
+                    // The queue tells its listeners of a build before it lists that build, and a review in between
+                    // would find nothing to provision for. The queue holds its lock until it has done both.
+                    Computer.threadPoolForRemoting.execute(() -> Queue.withLock(provisioner::suggestReviewNow));
                     break;
                 }
             }
